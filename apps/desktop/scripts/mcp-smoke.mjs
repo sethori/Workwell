@@ -11,12 +11,16 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 const [command, ...args] = process.argv.slice(2);
 if (!command) throw new Error('usage: mcp-smoke.mjs <command> [args…]');
 const workspace = mkdtempSync(join(tmpdir(), 'workwell-mcp-smoke-'));
+// The server's own log (stderr), shown if anything goes wrong.
+let log = '';
 const fail = (msg) => {
   console.error(`MCP SMOKE FAILED: ${msg}`);
+  if (log) console.error(`Server log:\n${log}`);
   process.exit(1);
 };
 
-const transport = new StdioClientTransport({ command, args: [...args, '--mcp', '--ozone-platform=headless', '--workspace', workspace], stderr: 'ignore' });
+const transport = new StdioClientTransport({ command, args: [...args, '--mcp', '--ozone-platform=headless', '--workspace', workspace], stderr: 'pipe' });
+transport.stderr?.on('data', (d) => (log += d));
 const client = new Client({ name: 'mcp-smoke', version: '1.0.0' });
 const timer = setTimeout(() => fail('timed out'), 90_000);
 try {
