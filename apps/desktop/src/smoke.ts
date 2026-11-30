@@ -50,7 +50,7 @@ export async function smokeTest(w: BrowserWindow, service: VaultService, deps: {
 }
 
 /** Drives the real UI: home, the workflow list and page, ticking a task, editing a document, templates, org chart, search. */
-async function uiChecks(w: BrowserWindow, service: VaultService): Promise<void> {
+export async function uiChecks(w: BrowserWindow, service: VaultService): Promise<void> {
   const dir = 'Workflows/PR-0001 Smoke laptops';
   const result = (await w.webContents.executeJavaScript(
     `(async () => {
@@ -68,7 +68,8 @@ async function uiChecks(w: BrowserWindow, service: VaultService): Promise<void> 
 
         click(rail('Workflows'));
         click(await wait('workflow row', () => $('[data-wf="${dir}"]')));
-        await wait('workflow page', () => $('.stepper') && text().includes('Smoke laptops'));
+        // The title is an editable field, so it isn't in the page's text.
+        await wait('workflow page', () => $('.stepper') && $('.title-input') && $('.title-input').value === 'Smoke laptops');
         if (!$('[data-task="s1t1"] .task-check.on')) return 'finished task not shown as done';
         click(await wait('task check', () => $('[data-task="s2t1"] .task-check')));
         let disk = '';
