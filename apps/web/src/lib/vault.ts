@@ -1,7 +1,7 @@
 import { parseError, type Bridge } from '@notes/shared/bridge';
 import { dirname, resolveRelative } from '@notes/shared';
 
-export type { Entry, SearchHit, UpdateStatus, VaultInfo } from '@notes/shared/bridge';
+export type { Entry, SearchHit, TemplateItem, UpdateStatus, WorkflowItem, WorkspaceInfo } from '@notes/shared/bridge';
 
 declare global {
   interface Window {
@@ -15,7 +15,7 @@ export const hasBridge = typeof window !== 'undefined' && Boolean(window.thought
 /** The desktop app's calls. Only use after checking hasBridge (App does). */
 export const tw = window.thoughtwell as Bridge;
 
-/** URL for showing a vault file (image, PDF, video) in the page. */
+/** URL for showing a workspace file (image, PDF, video) in the page. */
 export function vaultUrl(path: string, version?: number): string {
   return 'vault://f/' + path.split('/').map(encodeURIComponent).join('/') + (version ? `?v=${version}` : '');
 }

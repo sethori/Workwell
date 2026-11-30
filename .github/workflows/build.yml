@@ -1,9 +1,11 @@
 name: Build
 
-# Every push and PR: typecheck, tests, web build, and the desktop AppImage
-# (built and smoke-tested). Every push to main is also a release: the next
-# version is computed from the vX.Y.Z tags (scripts/version.py), stamped into
-# the build, and published as a GitHub release with the AppImage and SHA256SUMS.
+# Every push and PR: typecheck, tests, web build, the Linux AppImage and the
+# Windows installer (each built and smoke-tested). Every push to main is also a
+# release: the next version is computed from the vX.Y.Z tags (scripts/version.py),
+# stamped into the builds, and published as a GitHub release with the AppImage,
+# the installer and SHA256SUMS. The apps update themselves from these releases,
+# so keep the asset names (see apps/desktop/src/updates.ts).
 on:
   push:
     branches: ['**']
@@ -69,21 +71,16 @@ jobs:
       - run: pnpm install ${{ hashFiles('pnpm-lock.yaml') != '' && '--frozen-lockfile' || '' }}
       - run: pnpm desktop:package
 
-      - name: Checksums
-        working-directory: apps/desktop/release
-        run: sha256sum Thoughtwell-*.AppImage > SHA256SUMS && cat SHA256SUMS
-
       - uses: actions/upload-artifact@v4
         with:
           name: Thoughtwell-AppImage
-          path: |
-            apps/desktop/release/Thoughtwell-*.AppImage
-            apps/desktop/release/SHA256SUMS
+          path: apps/desktop/release/Thoughtwell-*.AppImage
           if-no-files-found: error
 
-      # Starts the real AppImage on a virtual display with a throwaway vault, checks
-      # the files, path safety, conflict detection, search and vault:// serving, then
-      # drives the UI (open, type, autosave, wikilinks, search). Fails the run if any of it breaks.
+      # Starts the real AppImage on a virtual display with a throwaway workspace, checks
+      # the files, path safety, conflict detection, workflow logic, search, vault:// serving
+      # and PDF export, then drives the UI (home, workflow page, ticking a task, editing a
+      # document, templates, org chart, SOPs, search). Fails the run if any of it breaks.
       # --no-sandbox is for the CI runner only; the AppImage you download runs normally.
       - name: Smoke test the AppImage
         working-directory: apps/desktop/release
@@ -92,8 +89,8 @@ jobs:
           xvfb-run -a ./Thoughtwell-*.AppImage --appimage-extract-and-run --no-sandbox --smoke 2>&1 | tee smoke.log
           grep -q "SMOKE OK" smoke.log
 
-      # Starts the packaged app as an MCP server the way an agent would (stdio, no display) and
-      # files an inbox item through it, checking that Me/ stays read-only. Runners have no FUSE, and
+      # Starts the packaged app as an MCP server the way an agent would (stdio, no display),
+      # starts a workflow and completes a task through it, checking SOPs stay read-only. Runners have no FUSE, and
       # --appimage-extract-and-run prints to stdout (which MCP owns), so this runs the extracted binary.
       - name: Smoke test the MCP server
         working-directory: apps/desktop
@@ -101,8 +98,54 @@ jobs:
           (cd release && ./Thoughtwell-*.AppImage --appimage-extract >/dev/null)
           node scripts/mcp-smoke.mjs release/squashfs-root/thoughtwell --no-sandbox
 
+  windows:
+    needs: test
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # tags are needed to compute the version
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Compute and stamp the version
+        run: |
+          if [ "$IS_RELEASE" = "true" ]; then
+            VERSION=$(python scripts/version.py next)
+            python scripts/version.py stamp "$VERSION"
+          else
+            VERSION=0.0.0
+          fi
+          echo "Version: $VERSION"
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm desktop:package:win
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Thoughtwell-Windows
+          path: apps/desktop/release/Thoughtwell-Setup-*.exe
+          if-no-files-found: error
+
+      # The same end-to-end checks as on Linux, on the unpacked Windows build. A GUI app's
+      # console output may not reach the log, so the exit code decides.
+      - name: Smoke test the Windows build
+        working-directory: apps/desktop/release/win-unpacked
+        run: |
+          ./Thoughtwell.exe --smoke > smoke.log 2>&1 || { cat smoke.log; exit 1; }
+          cat smoke.log
+
+      - name: Smoke test the MCP server on Windows
+        working-directory: apps/desktop
+        run: node scripts/mcp-smoke.mjs release/win-unpacked/Thoughtwell.exe
+
   release:
-    needs: appimage
+    needs: [appimage, windows]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -118,6 +161,13 @@ jobs:
         with:
           name: Thoughtwell-AppImage
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: Thoughtwell-Windows
+          path: dist
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum Thoughtwell-*.AppImage Thoughtwell-Setup-*.exe > SHA256SUMS && cat SHA256SUMS
 
       - name: Publish the release
         run: |

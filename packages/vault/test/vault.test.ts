@@ -9,46 +9,49 @@ async function tempDir(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'thoughtwell-test-'));
 }
 
-test('a new vault gets the standard folders and starter files, and never overwrites them', async (t) => {
+test('a new workspace gets the standard folders and starter files, and never gets them back once removed', async (t) => {
   const dir = await tempDir();
   t.after(() => rm(dir, { recursive: true, force: true }));
-  await Vault.open(dir, '2026-11-19');
+  await Vault.open(dir);
   const agents = await readFile(join(dir, 'AGENTS.md'), 'utf8');
-  assert.match(agents, /Never create, edit, move or delete anything in `Me\/`/);
+  assert.match(agents, /Never delete files/);
   const v = await Vault.open(dir);
   const paths = (await v.list()).map((e) => e.path);
-  for (const p of ['Me', 'Me/Welcome.md', 'Brain', 'Brain/Inbox', 'Brain/Sources', 'Brain/Summaries', 'Brain/Topics', 'Brain/Log.md', 'AGENTS.md']) {
+  for (const p of ['Workflows', 'Templates', 'SOPs', 'Org', 'Org/Org chart.md', 'Templates/Procurement request/template.md', 'Templates/Procurement request/Request form.md', 'SOPs/Procurement.md', 'AGENTS.md']) {
     assert.ok(paths.includes(p), `missing ${p}`);
   }
   await writeFile(join(dir, 'AGENTS.md'), 'my own rules');
+  await rm(join(dir, 'SOPs/Procurement.md'));
   await Vault.open(dir);
   assert.equal(await readFile(join(dir, 'AGENTS.md'), 'utf8'), 'my own rules');
+  assert.ok(!(await v.exists('SOPs/Procurement.md')), 'a removed starter file stays removed');
+  assert.deepEqual((await v.list('Org')).map((e) => e.path), ['Org/Org chart.md']);
 });
 
-test('paths cannot leave the vault, including through symlinks', async (t) => {
+test('paths cannot leave the workspace, including through symlinks', async (t) => {
   const dir = await tempDir();
   const outside = await tempDir();
   t.after(() => Promise.all([rm(dir, { recursive: true, force: true }), rm(outside, { recursive: true, force: true })]));
   const v = await Vault.open(dir);
-  for (const bad of ['../x.md', 'Me/../../x.md', '..', 'a\0b']) {
+  for (const bad of ['../x.md', 'SOPs/../../x.md', '..', 'a\0b']) {
     assert.throws(() => v.resolve(bad), VaultError, bad);
   }
-  // A leading slash means the vault root, not the computer's.
-  assert.equal(v.resolve('/Me/a.md'), join(dir, 'Me/a.md'));
+  // A leading slash means the workspace root, not the computer's.
+  assert.equal(v.resolve('/SOPs/a.md'), join(dir, 'SOPs/a.md'));
   assert.equal(v.resolve('/etc/passwd'), join(dir, 'etc/passwd'));
-  await symlink(outside, join(dir, 'Me', 'escape'));
-  assert.throws(() => v.resolve('Me/escape/x.md'), /outside the vault/);
-  await assert.rejects(v.write('Me/escape/x.md', 'nope'), /outside the vault/);
-  assert.ok(!(await v.list()).some((e) => e.path.startsWith('Me/escape/')));
+  await symlink(outside, join(dir, 'SOPs', 'escape'));
+  assert.throws(() => v.resolve('SOPs/escape/x.md'), /outside the workspace/);
+  await assert.rejects(v.write('SOPs/escape/x.md', 'nope'), /outside the workspace/);
+  assert.ok(!(await v.list()).some((e) => e.path.startsWith('SOPs/escape/')));
 });
 
-test('writes are atomic, and refuse to overwrite changes made outside the app', async (t) => {
+test('writes are atomic, and refuse to overwrite changes made by someone else', async (t) => {
   const dir = await tempDir();
   t.after(() => rm(dir, { recursive: true, force: true }));
   const v = await Vault.open(dir);
-  const path = await v.createNote('Me', 'Idea: one/two');
-  assert.equal(path, 'Me/Idea one two.md');
-  assert.equal(await v.createNote('Me', 'Idea: one/two'), 'Me/Idea one two 2.md');
+  const path = await v.createNote('SOPs', 'Idea: one/two');
+  assert.equal(path, 'SOPs/Idea one two.md');
+  assert.equal(await v.createNote('SOPs', 'Idea: one/two'), 'SOPs/Idea one two 2.md');
 
   const { version } = await v.write(path, 'first');
   const r = await v.read(path);
@@ -67,35 +70,35 @@ test('writes are atomic, and refuse to overwrite changes made outside the app', 
   assert.ok(!(await v.list()).some((e) => e.name.endsWith('.tmp')), 'no temporary files left behind');
 });
 
-test('moving: no overwrites, no moving areas, no folder into itself', async (t) => {
+test('moving: no overwrites, no moving the standard folders, no folder into itself', async (t) => {
   const dir = await tempDir();
   t.after(() => rm(dir, { recursive: true, force: true }));
   const v = await Vault.open(dir);
-  await v.createNote('Me', 'A');
-  await v.createNote('Me', 'B');
-  await assert.rejects(v.move('Me/A.md', 'Me/B.md'), (e: VaultError) => e.code === 'exists');
-  await assert.rejects(v.move('Me', 'Other'), (e: VaultError) => e.code === 'protected');
-  assert.throws(() => v.checkDeletable('Brain'), (e: VaultError) => e.code === 'protected');
-  const f = await v.createFolder('Me', 'Projects');
+  await v.createNote('SOPs', 'A');
+  await v.createNote('SOPs', 'B');
+  await assert.rejects(v.move('SOPs/A.md', 'SOPs/B.md'), (e: VaultError) => e.code === 'exists');
+  await assert.rejects(v.move('SOPs', 'Other'), (e: VaultError) => e.code === 'protected');
+  assert.throws(() => v.checkDeletable('Workflows'), (e: VaultError) => e.code === 'protected');
+  const f = await v.createFolder('SOPs', 'Finance');
   await assert.rejects(v.move(f, `${f}/Sub`), (e: VaultError) => e.code === 'invalid');
-  assert.equal(await v.move('Me/A.md', `${f}/A.md`), 'Me/Projects/A.md');
+  assert.equal(await v.move('SOPs/A.md', `${f}/A.md`), 'SOPs/Finance/A.md');
 });
 
-test('attachments go beside the note; imports go to the inbox without replacing anything', async (t) => {
+test('attachments go beside the document; imports never replace anything', async (t) => {
   const dir = await tempDir();
   const elsewhere = await tempDir();
   t.after(() => Promise.all([rm(dir, { recursive: true, force: true }), rm(elsewhere, { recursive: true, force: true })]));
   const v = await Vault.open(dir);
-  const a = await v.saveAttachment('Me/Ideas/Plan.md', 'my pic.png', new Uint8Array([1, 2, 3]));
-  assert.deepEqual(a, { path: 'Me/Ideas/attachments/my pic.png', link: 'attachments/my%20pic.png' });
+  const a = await v.saveAttachment('SOPs/Finance/Plan.md', 'my pic.png', new Uint8Array([1, 2, 3]));
+  assert.deepEqual(a, { path: 'SOPs/Finance/attachments/my pic.png', link: 'attachments/my%20pic.png' });
 
-  await writeFile(join(elsewhere, 'paper.pdf'), 'pdf');
+  await writeFile(join(elsewhere, 'quote.pdf'), 'pdf');
   await mkdir(join(elsewhere, 'clips'));
   await writeFile(join(elsewhere, 'clips', 'one.txt'), 'x');
-  const first = await v.importPaths([join(elsewhere, 'paper.pdf'), join(elsewhere, 'clips'), join(elsewhere, 'missing')]);
-  assert.deepEqual(first, ['Brain/Inbox/paper.pdf', 'Brain/Inbox/clips']);
-  assert.deepEqual(await v.importPaths([join(elsewhere, 'paper.pdf')]), ['Brain/Inbox/paper 2.pdf']);
-  assert.ok(await v.exists('Brain/Inbox/clips/one.txt'));
+  const first = await v.importPaths([join(elsewhere, 'quote.pdf'), join(elsewhere, 'clips'), join(elsewhere, 'missing')], 'SOPs');
+  assert.deepEqual(first, ['SOPs/quote.pdf', 'SOPs/clips']);
+  assert.deepEqual(await v.importPaths([join(elsewhere, 'quote.pdf')], 'SOPs'), ['SOPs/quote 2.pdf']);
+  assert.ok(await v.exists('SOPs/clips/one.txt'));
 });
 
 function indexOf(notes: Record<string, string>): SearchIndex {
@@ -104,43 +107,37 @@ function indexOf(notes: Record<string, string>): SearchIndex {
   return idx;
 }
 
-test('search ranks titles and tags, filters by area, and gives snippets', () => {
+test('search ranks titles and tags, filters by section, finds workflow fields, and gives snippets', () => {
   const idx = indexOf({
-    'Brain/Summaries/Transformers.md': '---\ntags: [machine-learning]\nsummary: How attention works.\n---\n# Transformers\nSelf-attention replaces recurrence in sequence models.',
-    'Brain/Summaries/Gardening.md': '# Gardening\nTomatoes need sun. Attention to watering helps.',
-    'Me/Thoughts.md': 'I keep thinking about attention and focus.',
+    'SOPs/Purchasing.md': '---\ntags: [finance]\nsummary: How we buy things.\n---\n# Purchasing\nGet three quotes before choosing a vendor.',
+    'SOPs/Travel.md': '# Travel\nBook flights early. Quotes for hotels help.',
+    'Workflows/PR-0001 Laptops/workflow.md': '---\ntype: workflow\nid: PR-0001\ntitle: Laptops for new hires\nfields:\n  vendor: Lenovo\n---\n',
+    'Workflows/PR-0001 Laptops/Notes.md': 'Waiting on the quotes from Dell.',
   });
-  idx.setFile('Brain/Sources/attention-paper.pdf', 'pdf', 0);
-  const hits = idx.search('attention');
-  // The note about it and the file named after it come first, in either order.
-  assert.deepEqual(hits.slice(0, 2).map((h) => h.path).sort(), ['Brain/Sources/attention-paper.pdf', 'Brain/Summaries/Transformers.md']);
+  idx.setFile('Workflows/PR-0001 Laptops/attachments/quotes.pdf', 'pdf', 0);
+  assert.equal(idx.search('purchasing')[0]!.path, 'SOPs/Purchasing.md');
   assert.deepEqual(
-    idx.search('attention', { area: 'me' }).map((h) => h.path),
-    ['Me/Thoughts.md'],
+    idx.search('quotes', { section: 'sops' }).map((h) => h.path).sort(),
+    ['SOPs/Purchasing.md', 'SOPs/Travel.md'],
   );
-  assert.match(idx.search('watering')[0]!.snippet, /watering/);
-  assert.equal(idx.search('transf')[0]!.path, 'Brain/Summaries/Transformers.md', 'title prefix while typing');
-  assert.deepEqual(idx.search('machine learning')[0]!.tags, ['machine-learning']);
-  idx.removeUnder('Brain/Summaries');
-  assert.ok(!idx.search('attention').some((h) => h.path.startsWith('Brain/Summaries')));
+  assert.equal(idx.search('lenovo')[0]!.path, 'Workflows/PR-0001 Laptops/workflow.md', 'workflow fields are searchable');
+  assert.equal(idx.search('lenovo')[0]!.title, 'Laptops for new hires');
+  assert.match(idx.search('flights')[0]!.snippet, /flights/);
+  assert.equal(idx.search('purch')[0]!.path, 'SOPs/Purchasing.md', 'title prefix while typing');
+  idx.removeUnder('Workflows/PR-0001 Laptops');
+  assert.ok(!idx.search('quotes').some((h) => h.path.startsWith('Workflows/')));
 });
 
-test('related notes for something you are writing come from the Brain', () => {
+test('wikilinks resolve to the nearest document, and backlinks are found', () => {
   const idx = indexOf({
-    'Me/Idea.md': '---\ntags: [agents]\n---\nWhat if agents organized my reading list? Linking [[Agent Memory]] and retrieval.',
-    'Brain/Topics/Agent Memory.md': '# Agent memory\nHow agents remember: retrieval, vector stores, summaries.',
-    'Brain/Summaries/Reading list tools.md': '---\ntags: [agents]\n---\nTools that organize a reading list automatically.',
-    'Brain/Summaries/Bread.md': 'Sourdough starter feeding schedule.',
+    'Workflows/PR-0001 A/Request form.md': 'See [[Purchasing]].',
+    'Workflows/PR-0002 B/Request form.md': 'Form B',
+    'SOPs/Purchasing.md': '# Purchasing',
   });
-  const rel = idx.related({ path: 'Me/Idea.md' }, { area: 'brain' }).map((h) => h.path);
-  assert.deepEqual(rel.slice(0, 2).sort(), ['Brain/Summaries/Reading list tools.md', 'Brain/Topics/Agent Memory.md']);
-  assert.ok(!rel.includes('Brain/Summaries/Bread.md'));
-  assert.ok(!rel.includes('Me/Idea.md'));
-  assert.deepEqual(idx.related({ text: 'sourdough bread starter' }, { area: 'brain' })[0]!.path, 'Brain/Summaries/Bread.md');
-  assert.deepEqual(idx.backlinks('Brain/Topics/Agent Memory.md').map((h) => h.path), ['Me/Idea.md']);
-  assert.equal(idx.resolveLink('agent memory'), 'Brain/Topics/Agent Memory.md');
+  assert.equal(idx.resolveLink('Request form', 'Workflows/PR-0002 B/Notes.md'), 'Workflows/PR-0002 B/Request form.md');
+  assert.equal(idx.resolveLink('purchasing'), 'SOPs/Purchasing.md');
   assert.equal(idx.resolveLink('Nope'), null);
-  assert.deepEqual(idx.tags('brain'), [{ tag: 'agents', count: 1 }]);
+  assert.deepEqual(idx.backlinks('SOPs/Purchasing.md').map((h) => h.path), ['Workflows/PR-0001 A/Request form.md']);
 });
 
 test('the service picks up files written by someone else', async (t) => {
@@ -150,10 +147,10 @@ test('the service picks up files written by someone else', async (t) => {
     await svc.close();
     await rm(dir, { recursive: true, force: true });
   });
-  assert.ok(svc.index.get('Me/Welcome.md'), 'starter note indexed at open');
+  assert.ok(svc.index.get('SOPs/Procurement.md'), 'starter document indexed at open');
   const seen = new Promise<string[]>((resolve) => svc.onChange((e) => resolve(e.paths)));
-  await writeFile(join(dir, 'Brain/Summaries/New.md'), '# New\nquantum gardening');
+  await writeFile(join(dir, 'SOPs/New.md'), '# New\nquantum gardening');
   const paths = await Promise.race([seen, new Promise<string[]>((_, rej) => setTimeout(() => rej(new Error('no change event')), 5000))]);
-  assert.ok(paths.includes('Brain/Summaries/New.md'));
-  assert.equal(svc.index.search('quantum')[0]?.path, 'Brain/Summaries/New.md');
+  assert.ok(paths.includes('SOPs/New.md'));
+  assert.equal(svc.index.search('quantum')[0]?.path, 'SOPs/New.md');
 });

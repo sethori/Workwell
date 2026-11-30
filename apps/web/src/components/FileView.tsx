@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BRAIN_DIRS, dirname, fileKind, type Entry } from '@notes/shared';
+import { dirname, fileKind, workflowDirOf, type Entry } from '@notes/shared';
 import { errorText, tw, vaultUrl, type SearchHit } from '../lib/vault';
 import { Icon } from './Icon';
 import { ConfirmDialog } from './Dialog';
@@ -44,21 +44,20 @@ export function FileView({
     }
   }, [entry.path, entry.mtime, entry.size, kind, notify]);
 
-  // Notes that point back at this file, such as an agent's summary of it.
+  // Documents that mention this file, such as a quote comparison that lists it.
   useEffect(() => {
     const name = entry.name;
     void tw.search(name.replace(/\.[^.]+$/, '')).then((hits) => setNotes(hits.filter((h) => h.kind === 'note' && h.path !== entry.path).slice(0, 8)));
   }, [entry.path, entry.name]);
 
-  const inInbox = entry.path.startsWith(BRAIN_DIRS.inbox + '/');
+  const wdir = workflowDirOf(entry.path);
 
   return (
     <>
       <div className="topbar">
-        <Icon name={kind === 'image' ? 'image' : 'folder'} />
+        <Icon name={kind === 'image' ? 'image' : kind === 'pdf' ? 'pdf' : 'folder'} />
         <h1 className="title-static">{entry.name}</h1>
         <span className="chip">{size(entry.size)}</span>
-        {inInbox && <span className="chip warn">Waiting for an agent</span>}
         <span className="push" />
         <button type="button" className="btn" onClick={() => void tw.openWithDefaultApp(entry.path).catch((e) => notify(errorText(e)))}>
           Open in its app
@@ -71,7 +70,13 @@ export function FileView({
         </button>
       </div>
       <div className="stage file-stage">
-        <div className="crumbs">{dirname(entry.path).split('/').join(' / ')}</div>
+        {wdir ? (
+          <button type="button" className="crumbs link-btn" onClick={() => onOpen(wdir)}>
+            <Icon name="arrowLeft" small /> Back to the workflow
+          </button>
+        ) : (
+          <div className="crumbs">{dirname(entry.path).split('/').join(' / ')}</div>
+        )}
         {kind === 'image' && <img className="file-image" src={url} alt={entry.name} />}
         {kind === 'pdf' && <iframe className="file-frame" src={url} title={entry.name} />}
         {kind === 'video' && <video className="file-media" src={url} controls preload="metadata" />}
@@ -82,9 +87,12 @@ export function FileView({
           ) : (
             <pre className="file-text">{text ?? ''}</pre>
           ))}
-        {kind === 'other' && (
+        {(kind === 'other' || kind === 'office') && (
           <div className="welcome">
-            <p>Thoughtwell can't show this kind of file. Open it in its own app, or ask an agent to summarize it.</p>
+            <p>{kind === 'office' ? 'Open this file in Word, Excel or another office app to edit it. Changes you save there stay in the workflow folder.' : "Thoughtwell can't show this kind of file. Open it in its own app."}</p>
+            <button type="button" className="btn pri" onClick={() => void tw.openWithDefaultApp(entry.path).catch((e) => notify(errorText(e)))}>
+              Open in its app
+            </button>
           </div>
         )}
       </div>
@@ -92,7 +100,7 @@ export function FileView({
         createPortal(
           <aside className="right" aria-label="About this file">
             <div className="sech">
-              <span>Notes about this file</span>
+              <span>Mentioned in</span>
             </div>
             {notes.length ? (
               notes.map((h) => (
@@ -105,7 +113,7 @@ export function FileView({
                 </button>
               ))
             ) : (
-              <div className="hint">{inInbox ? 'Not processed yet. Ask an agent to process the Brain inbox.' : 'No notes mention this file yet.'}</div>
+              <div className="hint">No documents mention this file.</div>
             )}
           </aside>,
           rightSlot,

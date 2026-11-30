@@ -1,45 +1,44 @@
 /**
- * The Thoughtwell MCP server: lets AI agents work in a vault through tools
- * instead of raw file access. Reading is allowed anywhere in the vault;
- * writing only inside Brain/, and nothing is ever deleted. These are the
- * vault's AGENTS.md rules, enforced.
+ * The Thoughtwell MCP server: lets AI agents work with the owner's workflows
+ * through tools instead of raw file access. Agents can read everything, start
+ * workflows, update tasks and write documents inside Workflows/. They can't
+ * change templates, SOPs or the org chart, and nothing is ever deleted. These
+ * are the workspace's AGENTS.md rules, enforced.
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { stringify as toYaml } from 'yaml';
 import { z } from 'zod';
 import {
   AGENTS_FILE,
-  areaOf,
-  BRAIN,
-  BRAIN_DIRS,
-  BRAIN_LOG,
-  dirname,
+  assigneeLabel,
+  currentStageName,
+  DIRS,
   fileKind,
-  isNotePath,
-  joinFrontmatter,
-  joinPath,
-  ME,
-  noteName,
-  parseMeta,
-  safeFileName,
-  splitFrontmatter,
+  isOverdue,
+  openTasks,
+  ORG_FILE,
+  peopleIn,
+  progress,
+  SECTIONS,
+  TASK_STATUSES,
+  WORKFLOW_FILE,
+  WORKFLOW_STATUSES,
+  workflowDirOf,
+  type Org,
+  type WorkflowItem,
 } from '@notes/shared';
 import { VaultError, type VaultService } from '@notes/vault';
 
 export const SERVER_NAME = 'thoughtwell';
 
-const INSTRUCTIONS = `Thoughtwell is the owner's second brain: a folder of Markdown notes.
-- ${ME}/ is the owner's own notes. Read it to learn what they care about (owner_interests, search with area "me"), but you cannot change it.
-- ${BRAIN}/ is yours: ${BRAIN_DIRS.inbox} (new material), ${BRAIN_DIRS.sources} (originals), ${BRAIN_DIRS.summaries}, ${BRAIN_DIRS.topics}, ${BRAIN_LOG}.
-- To process the inbox: vault_overview, then for each item: file_info or read_note to read it, move_to_sources, save_summary (it links topics and logs for you).
-- Search before creating topics, and reuse existing tags (vault_overview lists them).
-- Nothing can be deleted. Notes are GitHub-flavored Markdown; link notes with [[Note name]].
-The vault's ${AGENTS_FILE} has the full conventions; read it with read_note.`;
+const INSTRUCTIONS = `Thoughtwell holds the owner's workflows: processes such as procurement requests, each with stages, tasks, assignees, due dates and its own documents.
+- ${DIRS.workflows}/<ID Title>/ is one workflow: ${WORKFLOW_FILE} (managed through the tools below) plus its documents.
+- ${DIRS.templates}/ defines kinds of workflow; ${DIRS.sops}/ holds standard operating procedures; ${ORG_FILE} lists groups and people (tasks are assigned by their ids).
+- Start with workspace_overview. Use get_workflow to see a workflow's tasks and documents, update_task to change a task (status, assignee, due date, note), comment to log what you did, and read_document / write_document for its documents.
+- You may write only documents inside ${DIRS.workflows}/<workflow>/ (not ${WORKFLOW_FILE} directly). Templates, SOPs and the org chart are read-only for you. Nothing can be deleted.
+The workspace's ${AGENTS_FILE} has the full conventions.`;
 
 const MAX_READ = 512 * 1024;
-
-const area = z.enum(['me', 'brain']).optional().describe('Limit to one area: "me" (the owner\'s notes) or "brain" (agent notes). Omit for both.');
 
 function ok(data: unknown): CallToolResult {
   return { content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data, null, 2) }] };
@@ -49,22 +48,22 @@ function fail(message: string): CallToolResult {
   return { isError: true, content: [{ type: 'text', text: message }] };
 }
 
-/** Normalizes a vault path from an agent: forward slashes, no leading slash, no trailing slash. */
+/** Normalizes a workspace path from an agent: forward slashes, no leading or trailing slash. */
 function clean(path: string): string {
   return path.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
 }
 
-/** Agents may write only inside Brain/ (not Brain/ itself), and never hidden files. */
-function assertWritable(path: string): void {
-  if (areaOf(path) !== 'brain' || path === BRAIN) {
-    throw new VaultError('protected', `Agents can only write inside ${BRAIN}/. ${path.startsWith(ME) ? `${ME}/ belongs to the owner and is read-only.` : ''}`.trim());
+/** Agents may write only inside a workflow folder, never workflow.md itself, and never hidden files. */
+export function assertWritable(path: string): void {
+  const dir = workflowDirOf(path);
+  if (!dir || path === dir) {
+    throw new VaultError('protected', `Agents can only write documents inside a workflow folder (${DIRS.workflows}/<workflow>/). Templates, SOPs and the org chart are the owner's.`);
   }
+  if (path === `${dir}/${WORKFLOW_FILE}`) throw new VaultError('protected', `Change ${WORKFLOW_FILE} with update_task, update_workflow and comment.`);
   if (path.split('/').some((p) => p.startsWith('.') || p === '..')) throw new VaultError('invalid', 'Hidden files and ".." are not allowed');
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
-
-/** Runs a tool body, turning vault errors into tool errors the agent can read. */
+/** Runs a tool body, turning workspace errors into tool errors the agent can read. */
 async function guard(fn: () => Promise<CallToolResult>): Promise<CallToolResult> {
   try {
     return await fn();
@@ -75,96 +74,270 @@ async function guard(fn: () => Promise<CallToolResult>): Promise<CallToolResult>
 }
 
 export interface ServerOptions {
-  /** The agent's name for frontmatter and the log, when the client does not say. */
+  /** The agent's name for the activity feed, when the client does not say. */
   agentName?: string;
   version?: string;
 }
 
+/** A workflow as agents see it in lists. */
+function summary(item: WorkflowItem, org: Org) {
+  const w = item.workflow;
+  const p = progress(w);
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    id: w.id,
+    folder: item.dir,
+    title: w.title,
+    template: w.template,
+    status: w.status,
+    stage: currentStageName(w),
+    progress: `${p.done}/${p.total}`,
+    owner: assigneeLabel(org, w.owner),
+    due: w.due,
+    open_tasks: openTasks(w).map((t) => ({ id: t.id, title: t.title, assigned: assigneeLabel(org, t), due: t.due, overdue: isOverdue(t.due, today) || undefined })),
+  };
+}
+
 export function createServer(service: VaultService, opts: ServerOptions = {}): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: opts.version ?? '0.0.0' }, { instructions: INSTRUCTIONS });
-  const vault = service.vault;
-  const index = service.index;
+  const { vault, index, workspace } = service;
 
-  /** Who is writing: the client's name (claude-code, cursor…) unless the agent names itself. */
-  const agent = (given?: string) =>
-    (given || opts.agentName || server.server.getClientVersion()?.name || 'agent').replace(/[^\w .@-]+/g, '').slice(0, 60) || 'agent';
+  /** Who is acting: the client's name (claude-code, cursor…) unless the agent names itself. */
+  const agent = (given?: string) => ({
+    by: (given || opts.agentName || server.server.getClientVersion()?.name || 'agent').replace(/[^\w .@-]+/g, '').slice(0, 60) || 'agent',
+  });
 
-  /** Writes a text file in Brain/, keeping the index current. */
-  async function writeBrain(path: string, content: string, expectedVersion?: string | null, create = false) {
-    assertWritable(path);
-    const r = await vault.write(path, content, { expectedVersion, create });
-    await service.touched(path);
-    return r;
-  }
+  const touched = async (dir: string) => service.touched(`${dir}/${WORKFLOW_FILE}`);
 
-  /** Read-modify-write that retries if someone else wrote in between (the app, another agent). */
-  async function update(path: string, change: (current: string | null) => string): Promise<void> {
-    for (let attempt = 0; ; attempt++) {
-      const current = (await vault.exists(path)) ? await vault.read(path) : null;
-      try {
-        await writeBrain(path, change(current?.content ?? null), current?.version ?? null, !current);
-        return;
-      } catch (err) {
-        const retry = err instanceof VaultError && (err.code === 'conflict' || err.code === 'exists');
-        if (!retry || attempt >= 4) throw err;
-      }
-    }
-  }
-
-  async function appendLog(name: string, message: string): Promise<void> {
-    const line = `- ${today()} · ${name} · ${message.replace(/\s*\n\s*/g, ' ').trim()}`;
-    await update(BRAIN_LOG, (cur) => (cur ? cur.replace(/\n*$/, '\n') : '# Agent log\n\n') + line + '\n');
-  }
-
-  async function addToTopic(topic: string, line: string, name: string): Promise<string> {
-    const title = safeFileName(topic);
-    const path = joinPath(BRAIN_DIRS.topics, `${title}.md`);
-    const bullet = line.trim().startsWith('- ') ? line.trim() : `- ${line.trim()}`;
-    await update(path, (cur) => {
-      if (cur === null) {
-        const fm = toYaml({ title, type: 'topic', author: name, created: today(), updated: today() }).trimEnd();
-        return joinFrontmatter(fm, `# ${title}\n\n${bullet}\n`);
-      }
-      if (cur.includes(bullet)) return cur;
-      const { frontmatter, body } = splitFrontmatter(cur);
-      const fm = frontmatter === null ? null : frontmatter.replace(/^updated:.*$/m, `updated: ${today()}`);
-      return joinFrontmatter(fm, body.replace(/\n*$/, '\n') + bullet + '\n');
-    });
-    return path;
-  }
-
-  // ---------------------------------------------------------------- reading
+  // ---------------------------------------------------------------- overview and lists
 
   server.registerTool(
-    'vault_overview',
+    'workspace_overview',
     {
-      title: 'Vault overview',
-      description: 'Start here. The vault layout, what is waiting in the Brain inbox, note counts, and the tags already in use (reuse them).',
+      title: 'Workspace overview',
+      description: 'Start here. The layout and rules, the templates you can start workflows from, active workflows with their open tasks, and the org chart groups.',
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
     () =>
       guard(async () => {
-        const docs = index.all();
-        const inbox = (await vault.list()).filter((e) => dirname(e.path) === BRAIN_DIRS.inbox);
+        const [org, templates, workflows] = await Promise.all([workspace.org(), workspace.templates(), workspace.workflows()]);
+        const active = workflows.filter((w) => w.workflow.status === 'active' || w.workflow.status === 'on-hold');
         return ok({
           root: vault.root,
-          rules: `Read anything. Write only inside ${BRAIN}/. ${ME}/ is the owner's and read-only. Nothing can be deleted. Full conventions: read_note("${AGENTS_FILE}").`,
-          folders: { me: ME, ...BRAIN_DIRS, log: BRAIN_LOG },
-          inbox: inbox.map((e) => ({ path: e.path, kind: e.kind, bytes: e.size })),
-          notes: { me: docs.filter((d) => d.area === 'me' && d.kind === 'note').length, brain: docs.filter((d) => d.area === 'brain' && d.kind === 'note').length },
-          tags: index.tags('brain').slice(0, 60),
+          rules: `Read anything. Write documents only inside ${DIRS.workflows}/<workflow>/; change workflows through update_task, update_workflow and comment. Nothing can be deleted. Full conventions: read_document("${AGENTS_FILE}").`,
+          templates: templates.map((t) => ({ folder: t.dir, name: t.template.name, description: t.template.description, fields: t.template.fields })),
+          workflows: { active: active.map((w) => summary(w, org)), done: workflows.filter((w) => w.workflow.status === 'done').length, cancelled: workflows.filter((w) => w.workflow.status === 'cancelled').length },
+          groups: org.groups.map((g) => ({ id: g.id, name: g.name, parent: g.parent })),
+          people: org.people.length,
         });
       }),
+  );
+
+  server.registerTool(
+    'list_workflows',
+    {
+      title: 'List workflows',
+      description: 'Workflows with their current stage, progress and open tasks. Filter by status, template name, or who the open tasks are assigned to.',
+      inputSchema: {
+        status: z.enum(WORKFLOW_STATUSES as [string, ...string[]]).optional(),
+        template: z.string().optional().describe('Template name, for example "Procurement request"'),
+        assigned_to: z.string().optional().describe('A person or group id from the org chart: only workflows with an open task for them'),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    ({ status, template, assigned_to }) =>
+      guard(async () => {
+        const org = await workspace.org();
+        const list = (await workspace.workflows()).filter(
+          (w) =>
+            (!status || w.workflow.status === status) &&
+            (!template || w.workflow.template?.toLowerCase() === template.toLowerCase()) &&
+            (!assigned_to || openTasks(w.workflow).some((t) => t.person === assigned_to || t.group === assigned_to)),
+        );
+        return ok(list.map((w) => summary(w, org)));
+      }),
+  );
+
+  server.registerTool(
+    'get_workflow',
+    {
+      title: 'Get a workflow',
+      description: 'Everything about one workflow: fields, every stage and task (with ids for update_task), activity, and the documents in its folder.',
+      inputSchema: { workflow: z.string().describe('Its id (PR-0001) or folder (Workflows/PR-0001 Laptops)') },
+      annotations: { readOnlyHint: true },
+    },
+    ({ workflow }) =>
+      guard(async () => {
+        const dir = await workspace.resolveWorkflow(workflow);
+        const [{ workflow: w }, files, org] = await Promise.all([workspace.workflow(dir), workspace.filesOf(dir), workspace.org()]);
+        return ok({
+          folder: dir,
+          ...w,
+          extra: undefined,
+          stage: currentStageName(w),
+          owner: { ...w.owner, label: assigneeLabel(org, w.owner) },
+          stages: w.stages.map((s) => ({ ...s, tasks: s.tasks.map((t) => ({ ...t, assigned: assigneeLabel(org, t) })) })),
+          files,
+        });
+      }),
+  );
+
+  server.registerTool(
+    'list_templates',
+    {
+      title: 'List templates',
+      description: 'The kinds of workflow that can be started, with their fields, stages, tasks and documents.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    () => guard(async () => ok((await workspace.templates()).map((t) => ({ folder: t.dir, ...t.template, extra: undefined, documents: t.documents })))),
+  );
+
+  server.registerTool(
+    'get_org',
+    {
+      title: 'Org chart',
+      description: 'Groups (with parents) and people (with their groups). Use these ids to assign tasks.',
+      inputSchema: { group: z.string().optional().describe('Only people in this group or the groups below it') },
+      annotations: { readOnlyHint: true },
+    },
+    ({ group }) =>
+      guard(async () => {
+        const org = await workspace.org();
+        return ok({ groups: org.groups, people: group ? peopleIn(org, group) : org.people });
+      }),
+  );
+
+  // ---------------------------------------------------------------- changing workflows
+
+  server.registerTool(
+    'start_workflow',
+    {
+      title: 'Start a workflow',
+      description: 'Starts a workflow from a template: makes its folder, fills in its documents from the fields, and starts the first stage. Returns the new folder.',
+      inputSchema: {
+        template: z.string().describe('Template name or folder'),
+        title: z.string(),
+        fields: z.record(z.string(), z.string()).optional().describe('Values for the template fields, by key'),
+        owner_group: z.string().optional(),
+        owner_person: z.string().optional(),
+        due: z.string().optional().describe('YYYY-MM-DD'),
+        agent: z.string().optional().describe('Your name for the activity feed'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    (a) =>
+      guard(async () => {
+        const all = await workspace.templates();
+        const t = all.find((x) => x.dir === clean(a.template) || x.template.name.toLowerCase() === a.template.trim().toLowerCase());
+        if (!t) return fail(`No template ${a.template}. Templates: ${all.map((x) => x.template.name).join(', ')}`);
+        const owner = a.owner_group || a.owner_person ? { group: a.owner_group, person: a.owner_person } : undefined;
+        const dir = await workspace.start(t.dir, { title: a.title, fields: a.fields, owner, due: a.due }, agent(a.agent));
+        await service.touched(dir);
+        const { workflow } = await workspace.workflow(dir);
+        return ok({ folder: dir, id: workflow.id, files: await workspace.filesOf(dir) });
+      }),
+  );
+
+  server.registerTool(
+    'update_task',
+    {
+      title: 'Update a task',
+      description:
+        'Changes one task: status (done means approved for approval tasks), who it is assigned to (group and/or person ids; "" to clear), due date or a note. Finishing the last task in a stage starts the next stage; finishing all completes the workflow. Logged in the activity feed.',
+      inputSchema: {
+        workflow: z.string().describe('Id or folder'),
+        task_id: z.string().describe('From get_workflow, for example s2t1'),
+        status: z.enum(TASK_STATUSES as [string, ...string[]]).optional(),
+        group: z.string().optional(),
+        person: z.string().optional(),
+        due: z.string().optional().describe('YYYY-MM-DD, or "" to clear'),
+        note: z.string().optional(),
+        agent: z.string().optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    (a) =>
+      guard(async () => {
+        const dir = await workspace.resolveWorkflow(a.workflow);
+        const w = await workspace.updateTask(
+          dir,
+          a.task_id,
+          { status: a.status as never, group: a.group, person: a.person, due: a.due === undefined ? undefined : a.due || null, note: a.note },
+          agent(a.agent),
+        );
+        await touched(dir);
+        const org = await workspace.org();
+        return ok(summary({ dir, workflow: w }, org));
+      }),
+  );
+
+  server.registerTool(
+    'update_workflow',
+    {
+      title: 'Update a workflow',
+      description: 'Changes a workflow as a whole: status (active, on-hold, done, cancelled), title, due date, owner, or field values.',
+      inputSchema: {
+        workflow: z.string(),
+        status: z.enum(WORKFLOW_STATUSES as [string, ...string[]]).optional(),
+        title: z.string().optional(),
+        due: z.string().optional(),
+        owner_group: z.string().optional(),
+        owner_person: z.string().optional(),
+        fields: z.record(z.string(), z.string()).optional(),
+        agent: z.string().optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    (a) =>
+      guard(async () => {
+        const dir = await workspace.resolveWorkflow(a.workflow);
+        const current = (await workspace.workflow(dir)).workflow;
+        const owner = a.owner_group !== undefined || a.owner_person !== undefined ? { group: a.owner_group ?? current.owner.group, person: a.owner_person ?? current.owner.person } : undefined;
+        const w = await workspace.updateWorkflow(dir, { status: a.status as never, title: a.title, due: a.due === undefined ? undefined : a.due || null, owner, fields: a.fields }, agent(a.agent));
+        await touched(dir);
+        return ok(summary({ dir, workflow: w }, await workspace.org()));
+      }),
+  );
+
+  server.registerTool(
+    'comment',
+    {
+      title: 'Comment on a workflow',
+      description: "Adds a line to a workflow's activity feed: what you did or found, for the owner to see.",
+      inputSchema: { workflow: z.string(), text: z.string(), agent: z.string().optional() },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    (a) =>
+      guard(async () => {
+        const dir = await workspace.resolveWorkflow(a.workflow);
+        await workspace.comment(dir, a.text, agent(a.agent));
+        await touched(dir);
+        return ok({ folder: dir });
+      }),
+  );
+
+  // ---------------------------------------------------------------- documents
+
+  server.registerTool(
+    'search',
+    {
+      title: 'Search',
+      description: 'Full-text search over workflows, their documents, templates, SOPs and the org chart.',
+      inputSchema: { query: z.string(), section: z.enum(SECTIONS as [string, ...string[]]).optional(), limit: z.number().int().min(1).max(50).default(15) },
+      annotations: { readOnlyHint: true },
+    },
+    ({ query, section, limit }) => guard(async () => ok(index.search(query, { section: section as never, limit }))),
   );
 
   server.registerTool(
     'list_files',
     {
       title: 'List files',
-      description: 'Files and folders in a vault folder.',
+      description: 'Files and folders in a workspace folder.',
       inputSchema: {
-        folder: z.string().default(BRAIN).describe('Vault folder, for example "Brain/Topics" or "Me". Use "" for the vault root.'),
+        folder: z.string().default(DIRS.workflows).describe('For example "SOPs" or "Workflows/PR-0001 Laptops". Use "" for the root.'),
         recursive: z.boolean().default(false),
       },
       annotations: { readOnlyHint: true },
@@ -172,19 +345,18 @@ export function createServer(service: VaultService, opts: ServerOptions = {}): M
     ({ folder, recursive }) =>
       guard(async () => {
         const dir = clean(folder);
-        vault.resolve(dir);
         const prefix = dir ? dir + '/' : '';
-        const entries = (await vault.list()).filter((e) => e.path.startsWith(prefix) && (recursive || !e.path.slice(prefix.length).includes('/')));
+        const entries = (await vault.list(dir)).filter((e) => recursive || !e.path.slice(prefix.length).includes('/'));
         return ok(entries.map((e) => ({ path: e.path, kind: e.kind, bytes: e.size, modified: new Date(e.mtime).toISOString() })));
       }),
   );
 
   server.registerTool(
-    'read_note',
+    'read_document',
     {
-      title: 'Read a note',
-      description: 'Reads a Markdown note or other text file. Returns its frontmatter fields, its text, and `version` (pass it to write_note as expected_version to update it safely). For PDFs, video and other binary files use file_info.',
-      inputSchema: { path: z.string().describe('Vault path, for example "Brain/Summaries/Some title.md"') },
+      title: 'Read a document',
+      description: 'Reads a Markdown document or other text file. Returns its text and `version` (pass it to write_document as expected_version to update it safely). For PDFs and other binary files use file_info.',
+      inputSchema: { path: z.string() },
       annotations: { readOnlyHint: true },
     },
     ({ path }) =>
@@ -194,8 +366,7 @@ export function createServer(service: VaultService, opts: ServerOptions = {}): M
         if (kind !== 'note' && kind !== 'text' && kind !== 'sketch') return fail(`${p} is a ${kind} file, not text. Use file_info for its location on disk.`);
         const { content, version } = await vault.read(p);
         const truncated = content.length > MAX_READ;
-        const meta = isNotePath(p) ? parseMeta(splitFrontmatter(content).frontmatter) : undefined;
-        return ok({ path: p, version, meta, truncated, content: truncated ? content.slice(0, MAX_READ) : content });
+        return ok({ path: p, version, truncated, content: truncated ? content.slice(0, MAX_READ) : content });
       }),
   );
 
@@ -203,213 +374,60 @@ export function createServer(service: VaultService, opts: ServerOptions = {}): M
     'file_info',
     {
       title: 'File info',
-      description: "A file's kind, size and absolute path on disk, so you can open it with your own tools (PDF text extraction, transcription). Also lists notes that mention it.",
+      description: 'Where a file is on disk (to read a PDF or spreadsheet with your own tools), with its kind and size.',
       inputSchema: { path: z.string() },
       annotations: { readOnlyHint: true },
     },
     ({ path }) =>
       guard(async () => {
         const p = clean(path);
-        const entry = (await vault.list()).find((e) => e.path === p);
+        const entry = (await vault.list(p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')).find((e) => e.path === p);
         if (!entry) return fail(`${p} not found`);
-        const mentions = index.search(noteName(p.split('/').pop() ?? p).replace(/\.[^.]+$/, ''), { limit: 10 }).filter((h) => h.kind === 'note');
-        return ok({ path: p, kind: entry.kind, bytes: entry.size, modified: new Date(entry.mtime).toISOString(), absolutePath: vault.resolve(p), mentionedIn: mentions.map((h) => h.path) });
+        return ok({ path: p, absolute: vault.resolve(p), kind: entry.kind, bytes: entry.size, modified: new Date(entry.mtime).toISOString() });
       }),
   );
 
   server.registerTool(
-    'search',
+    'write_document',
     {
-      title: 'Search the vault',
-      description: 'Full-text search over notes (titles, tags and summaries weigh more) and file names. Search before creating a topic, to extend the existing one.',
-      inputSchema: { query: z.string(), area, limit: z.number().int().min(1).max(50).default(10) },
-      annotations: { readOnlyHint: true },
-    },
-    ({ query, area: a, limit }) => guard(async () => ok(index.search(query, { area: a, limit }).map(({ score: _s, ...h }) => h))),
-  );
-
-  server.registerTool(
-    'related',
-    {
-      title: 'Related notes',
-      description: 'Notes related to a note (by path) or to some text: shared distinctive words, shared tags and wikilinks.',
-      inputSchema: { path: z.string().optional(), text: z.string().optional(), area, limit: z.number().int().min(1).max(30).default(8) },
-      annotations: { readOnlyHint: true },
-    },
-    ({ path, text, area: a, limit }) =>
-      guard(async () => {
-        if (!path && !text) return fail('Give a path or some text');
-        return ok(index.related({ path: path ? clean(path) : undefined, text }, { area: a, limit }).map(({ score: _s, ...h }) => h));
-      }),
-  );
-
-  server.registerTool(
-    'backlinks',
-    {
-      title: 'Backlinks',
-      description: 'Notes that link to this note with [[its name]].',
-      inputSchema: { path: z.string() },
-      annotations: { readOnlyHint: true },
-    },
-    ({ path }) => guard(async () => ok(index.backlinks(clean(path)).map((h) => ({ path: h.path, title: h.title })))),
-  );
-
-  server.registerTool(
-    'owner_interests',
-    {
-      title: "The owner's interests",
-      description: `What the owner has been writing about in ${ME}/: their most used tags, the distinctive words of their recent notes, and those notes' titles. Use it to decide what matters when summarizing and which topics to link.`,
-      inputSchema: { recent: z.number().int().min(1).max(50).default(15).describe('How many recent notes to look at') },
-      annotations: { readOnlyHint: true },
-    },
-    ({ recent }) =>
-      guard(async () => {
-        const mine = index
-          .all()
-          .filter((d) => d.area === 'me' && d.kind === 'note')
-          .sort((a, b) => b.mtime - a.mtime)
-          .slice(0, recent);
-        const weight = new Map<string, number>();
-        for (const d of mine) for (const t of index.keyTerms(d.path, 10)) weight.set(t, (weight.get(t) ?? 0) + 1);
-        const terms = [...weight.entries()].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([t]) => t);
-        return ok({
-          tags: index.tags('me').slice(0, 30),
-          themes: terms,
-          recentNotes: mine.map((d) => ({ path: d.path, title: d.title, modified: new Date(d.mtime).toISOString().slice(0, 10) })),
-        });
-      }),
-  );
-
-  // ---------------------------------------------------------------- writing (Brain/ only)
-
-  server.registerTool(
-    'write_note',
-    {
-      title: 'Write a note',
-      description: `Creates or replaces a text file inside ${BRAIN}/ (atomically). To change an existing note, read it first and pass its version as expected_version; the write is refused if it changed since. Prefer save_summary for summaries.`,
+      title: 'Write a document',
+      description: `Creates or replaces a Markdown document inside a workflow folder (${DIRS.workflows}/<workflow>/…). To change an existing document, pass expected_version from read_document: the write is refused if the owner changed it since.`,
       inputSchema: {
-        path: z.string().describe(`Vault path inside ${BRAIN}/, ending in .md for notes`),
-        content: z.string().describe('The whole file, including any frontmatter'),
-        expected_version: z.string().optional().describe('From read_note. Required to replace an existing file.'),
+        path: z.string().describe('For example "Workflows/PR-0001 Laptops/Vendor summary.md"'),
+        content: z.string(),
+        expected_version: z.string().optional(),
       },
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
     ({ path, content, expected_version }) =>
       guard(async () => {
         const p = clean(path);
+        assertWritable(p);
+        if (!p.toLowerCase().endsWith('.md')) return fail('Documents must be .md files');
         const exists = await vault.exists(p);
-        if (exists && expected_version === undefined) return fail(`${p} already exists. read_note it and pass expected_version to replace it.`);
-        const { version } = await writeBrain(p, content, exists ? expected_version : null, !exists);
-        return ok({ path: p, version, created: !exists });
+        if (exists && !expected_version) return fail(`${p} exists. Read it first and pass its version as expected_version.`);
+        const r = await vault.write(p, content, exists ? { expectedVersion: expected_version } : { create: true });
+        await service.touched(p);
+        return ok({ path: p, version: r.version });
       }),
   );
 
-  server.registerTool(
-    'save_summary',
-    {
-      title: 'Save a summary',
-      description: `Writes a summary note in ${BRAIN_DIRS.summaries}/ with the standard frontmatter, links it from each topic (creating topics as needed), and adds a line to the log. The note is named after the title.`,
-      inputSchema: {
-        title: z.string(),
-        source: z.string().describe('Vault path of the original (for example Brain/Sources/report.pdf) or a URL'),
-        summary: z.string().describe('One sentence for lists'),
-        body: z.string().describe('Markdown body: short summary, key points, quotes, open questions. A "# Title" heading is added if missing.'),
-        tags: z.array(z.string()).default([]).describe('Lowercase, hyphenated. Reuse tags from vault_overview.'),
-        topics: z.array(z.string()).default([]).describe(`Topic note names in ${BRAIN_DIRS.topics}/ to link this from`),
-        folder: z.string().optional().describe(`Subfolder of ${BRAIN_DIRS.summaries}/, if this belongs to a group`),
-        overwrite: z.boolean().default(false).describe('Replace an existing summary with the same title'),
-        agent: z.string().optional().describe('Your name, for author and the log'),
-      },
-      annotations: { readOnlyHint: false, destructiveHint: false },
-    },
-    (a) =>
-      guard(async () => {
-        const name = agent(a.agent);
-        const title = a.title.trim();
-        const dir = a.folder ? joinPath(BRAIN_DIRS.summaries, clean(a.folder)) : BRAIN_DIRS.summaries;
-        const path = joinPath(dir, `${safeFileName(title)}.md`);
-        const existing = (await vault.exists(path)) ? await vault.read(path) : null;
-        if (existing && !a.overwrite) return fail(`${path} already exists. Read it and extend it, or pass overwrite: true.`);
-        const created = (existing && parseMeta(splitFrontmatter(existing.content).frontmatter).created) || today();
-        const tags = [...new Set(a.tags.map((t) => t.trim().toLowerCase().replace(/^#/, '').replace(/\s+/g, '-')).filter(Boolean))];
-        const fm = toYaml({ title, type: 'summary', source: a.source, tags, summary: a.summary.trim(), author: name, created, updated: today() }, { lineWidth: 0 }).trimEnd();
-        const body = /^#\s/m.test(a.body.trimStart().split('\n')[0] ?? '') ? a.body.trim() : `# ${title}\n\n${a.body.trim()}`;
-        await writeBrain(path, joinFrontmatter(fm, body + '\n'), existing?.version ?? null, !existing);
-        const topics: string[] = [];
-        for (const t of a.topics) topics.push(await addToTopic(t, `[[${noteName(path)}]]: ${a.summary.trim()}`, name));
-        await appendLog(name, `${existing ? 'Updated' : 'Summarized'} [[${noteName(path)}]] from ${a.source}.`);
-        return ok({ path, topics, log: BRAIN_LOG });
-      }),
-  );
-
-  server.registerTool(
-    'add_to_topic',
-    {
-      title: 'Add to a topic',
-      description: `Appends a line (usually a [[wikilink]] and why it matters) to a topic note in ${BRAIN_DIRS.topics}/, creating the topic if needed. Lines already there are not repeated.`,
-      inputSchema: { topic: z.string(), line: z.string(), agent: z.string().optional() },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
-    },
-    ({ topic, line, agent: given }) => guard(async () => ok({ path: await addToTopic(topic, line, agent(given)) })),
-  );
-
-  server.registerTool(
-    'move_to_sources',
-    {
-      title: 'Move to Sources',
-      description: `Moves a processed item from ${BRAIN_DIRS.inbox}/ to ${BRAIN_DIRS.sources}/ (never replacing a file there; a number is added if the name is taken). Returns the new path to use as the summary's source.`,
-      inputSchema: { path: z.string().describe(`Path in ${BRAIN_DIRS.inbox}/`), folder: z.string().optional().describe(`Subfolder of ${BRAIN_DIRS.sources}/`) },
-      annotations: { readOnlyHint: false, destructiveHint: false },
-    },
-    ({ path, folder }) =>
-      guard(async () => {
-        const from = clean(path);
-        if (!from.startsWith(BRAIN_DIRS.inbox + '/')) return fail(`Only items in ${BRAIN_DIRS.inbox}/ can be moved to Sources`);
-        const dir = folder ? joinPath(BRAIN_DIRS.sources, clean(folder)) : BRAIN_DIRS.sources;
-        assertWritable(dir);
-        const to = await vault.uniquePath(dir, from.split('/').pop()!);
-        const moved = await vault.move(from, to);
-        index.removeUnder(from);
-        await service.touched(moved);
-        return ok({ from, path: moved });
-      }),
-  );
-
-  server.registerTool(
-    'append_log',
-    {
-      title: 'Log your work',
-      description: `Adds a line to ${BRAIN_LOG}: what you did, for the owner to see. save_summary logs for you.`,
-      inputSchema: { message: z.string(), agent: z.string().optional() },
-      annotations: { readOnlyHint: false, destructiveHint: false },
-    },
-    ({ message, agent: given }) =>
-      guard(async () => {
-        await appendLog(agent(given), message);
-        return ok({ path: BRAIN_LOG });
-      }),
-  );
+  // ---------------------------------------------------------------- prompts
 
   server.registerPrompt(
-    'process_inbox',
-    {
-      title: 'Process the Brain inbox',
-      description: 'Summarize and file everything waiting in Brain/Inbox, following the vault rules.',
-    },
-    async () => {
-      const agents = (await vault.exists(AGENTS_FILE)) ? (await vault.read(AGENTS_FILE)).content : '';
-      return {
-        messages: [
-          {
-            role: 'user',
-            content: {
-              type: 'text',
-              text: `Process everything in ${BRAIN_DIRS.inbox} using the thoughtwell tools.\n\n1. vault_overview, and owner_interests to see what I care about.\n2. For each inbox item: read it (read_note, or file_info for binary files and your own tools to extract text or transcribe), then move_to_sources, then save_summary with tags and topics. Search first so you extend existing topics.\n3. Finish with a short report of what you filed.\n\nThe vault's rules:\n\n${agents}`,
-            },
+    'status_report',
+    { title: 'Workflow status report', description: "What's active, what's overdue and what's waiting on whom." },
+    async () => ({
+      messages: [
+        {
+          role: 'user',
+          content: {
+            type: 'text',
+            text: 'Using the thoughtwell tools (workspace_overview, then get_workflow where you need detail), write me a short status report: workflows by stage, overdue tasks with who they are assigned to, and anything blocked or on hold. Suggest next actions, but change nothing.',
           },
-        ],
-      };
-    },
+        },
+      ],
+    }),
   );
 
   return server;

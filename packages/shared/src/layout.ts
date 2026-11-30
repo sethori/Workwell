@@ -1,34 +1,47 @@
 /**
- * The vault's layout. A vault is an ordinary folder: Me/ is yours, Brain/ is
- * where AI agents work. Paths inside the vault always use forward slashes.
+ * The workspace's layout. A workspace is an ordinary folder of Markdown files:
+ *
+ *   Workflows/<ID Title>/workflow.md   one folder per workflow you run, with its documents
+ *   Templates/<Name>/template.md       how a kind of workflow goes, with its document templates
+ *   SOPs/                              standard operating procedures, any folders you like
+ *   Org/Org chart.md                   groups and people, for assigning work
+ *
+ * Paths inside the workspace always use forward slashes.
  */
-export const ME = 'Me';
-export const BRAIN = 'Brain';
-export type Area = 'me' | 'brain';
-
-export const AREA_DIR: Record<Area, string> = { me: ME, brain: BRAIN };
-
-/** Folders created in Brain/ for agents. */
-export const BRAIN_DIRS = {
-  /** Drop anything here: documents, videos, links. Agents pick it up. */
-  inbox: `${BRAIN}/Inbox`,
-  /** Originals, moved here once an agent has processed them. */
-  sources: `${BRAIN}/Sources`,
-  /** One note per source: what it says and why it matters. */
-  summaries: `${BRAIN}/Summaries`,
-  /** Hub notes that pull ideas together across sources. */
-  topics: `${BRAIN}/Topics`,
+export const DIRS = {
+  workflows: 'Workflows',
+  templates: 'Templates',
+  sops: 'SOPs',
+  org: 'Org',
 } as const;
 
-/** What agents did and when, newest at the bottom. */
-export const BRAIN_LOG = `${BRAIN}/Log.md`;
+export type Section = keyof typeof DIRS;
+export const SECTIONS = Object.keys(DIRS) as Section[];
+
+/** The file inside a workflow folder that holds its stages, tasks and fields. */
+export const WORKFLOW_FILE = 'workflow.md';
+/** The file inside a template folder that describes the workflow. */
+export const TEMPLATE_FILE = 'template.md';
+export const ORG_FILE = `${DIRS.org}/Org chart.md`;
 export const AGENTS_FILE = 'AGENTS.md';
-/** Attachments for a note live in this folder beside it. */
+/** Attachments for a document live in this folder beside it. */
 export const ATTACHMENTS_DIR = 'attachments';
 
-export function areaOf(path: string): Area | null {
+export function sectionOf(path: string): Section | null {
   const top = path.split('/')[0];
-  return top === ME ? 'me' : top === BRAIN ? 'brain' : null;
+  return (SECTIONS.find((s) => DIRS[s] === top) as Section | undefined) ?? null;
+}
+
+/** The workflow folder a path is in (Workflows/<folder>), or null. */
+export function workflowDirOf(path: string): string | null {
+  const parts = path.split('/');
+  return parts[0] === DIRS.workflows && parts.length >= 2 && parts[1] ? `${parts[0]}/${parts[1]}` : null;
+}
+
+/** The template folder a path is in (Templates/<folder>), or null. */
+export function templateDirOf(path: string): string | null {
+  const parts = path.split('/');
+  return parts[0] === DIRS.templates && parts.length >= 2 && parts[1] ? `${parts[0]}/${parts[1]}` : null;
 }
 
 export function isNotePath(path: string): boolean {
@@ -49,7 +62,7 @@ export function joinPath(...parts: string[]): string {
   return parts.filter(Boolean).join('/').replace(/\/+/g, '/');
 }
 
-/** Resolves a link written in a note (relative to the note's folder) to a vault path, or null if it leaves the vault. */
+/** Resolves a link written in a document (relative to its folder) to a workspace path, or null if it leaves the workspace. */
 export function resolveRelative(fromDir: string, link: string): string | null {
   let target = link;
   try {
@@ -76,12 +89,13 @@ export function safeFileName(name: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/^\.+/, '')
+    .replace(/[. ]+$/, '')
     .slice(0, 120)
     .trim();
   return cleaned || 'Untitled';
 }
 
-export type FileKind = 'note' | 'image' | 'pdf' | 'video' | 'audio' | 'text' | 'sketch' | 'other';
+export type FileKind = 'note' | 'image' | 'pdf' | 'video' | 'audio' | 'text' | 'sketch' | 'office' | 'other';
 
 const EXT: Record<string, FileKind> = {
   md: 'note',
@@ -90,8 +104,9 @@ const EXT: Record<string, FileKind> = {
   mp4: 'video', webm: 'video', mov: 'video', m4v: 'video', mkv: 'video', ogv: 'video',
   mp3: 'audio', wav: 'audio', m4a: 'audio', ogg: 'audio', flac: 'audio', aac: 'audio', opus: 'audio',
   txt: 'text', csv: 'text', tsv: 'text', json: 'text', yaml: 'text', yml: 'text', xml: 'text', html: 'text', htm: 'text',
-  log: 'text', srt: 'text', vtt: 'text', js: 'text', ts: 'text', py: 'text', sh: 'text', toml: 'text', ini: 'text',
+  log: 'text', js: 'text', ts: 'text', py: 'text', sh: 'text', toml: 'text', ini: 'text',
   excalidraw: 'sketch',
+  doc: 'office', docx: 'office', odt: 'office', rtf: 'office', xls: 'office', xlsx: 'office', ods: 'office', ppt: 'office', pptx: 'office', odp: 'office',
 };
 
 export function fileKind(path: string): FileKind {

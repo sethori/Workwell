@@ -15,6 +15,7 @@
     "test": "pnpm -r test && pnpm test:version",
     "test:version": "python3 -m unittest discover -s scripts -p 'test_*.py'",
     "desktop:package": "pnpm --filter @notes/desktop package",
+    "desktop:package:win": "pnpm --filter @notes/desktop package:win",
     "mcp": "pnpm --filter @notes/mcp start"
   }
 }

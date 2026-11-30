@@ -9,6 +9,38 @@ included those changes.
 
 ## Unreleased
 
+Thoughtwell is rebuilt as an app for creating, tracking and managing workflows. The
+notes and Brain areas are gone; your old notes folder (`~/Thoughtwell`) is left untouched,
+and the app asks for a new workspace folder (default `~/Workflows`) the first time it opens.
+
+### Added
+- **Workflows**: start one from a template with its fields, owner and due date. Each gets an
+  id (PR-0001…), its own folder of documents, tasks that move stage by stage, assignees you
+  can change at any time (a group, a person, or both), due dates, notes, approvals, on-hold
+  and cancel, and an activity feed with comments.
+- **Home**: open tasks across every active workflow (everyone's or yours), overdue and
+  due-this-week counts, and recent activity.
+- A table and a board view of all workflows, with filters.
+- **Templates**: edit stages, tasks (assignee, due in N days, approval, document, SOP,
+  instructions), fields and the id prefix, plus document templates with `{{field}}`
+  placeholders and blank forms that are copied into each new workflow. A new workspace
+  starts with an example procurement request template and SOP.
+- **SOPs**: a folder of procedures in the rich editor, linked from the tasks they explain.
+- **Org chart**: groups and people, edited in place, showing who leads each group and how
+  many open tasks each person has.
+- Export any document as a PDF.
+- Word, Excel and other office files open in their own app and stay with the workflow.
+- A Windows installer, which updates itself like the AppImage: the update installs when
+  you close the app.
+- The MCP server now gives agents workflow tools: start workflows, update tasks, comment,
+  and read and write documents in workflow folders. They can't change templates, SOPs or
+  the org chart, and can't delete anything.
+
+### Removed
+- The Me and Brain areas, the Brain inbox, related notes and the agent tools for them.
+
+## 2026-11-20 (from 1.0.2)
+
 ### Changed
 - Thoughtwell is now local-first: a desktop app that keeps your notes as Markdown files in a
   folder you choose (default `~/Thoughtwell`), with no server, database or account.

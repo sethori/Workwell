@@ -4,6 +4,7 @@ import { watch, type FSWatcher } from 'chokidar';
 import { fileKind, isNotePath } from '@notes/shared';
 import { isHidden, MAX_INDEXED_BYTES, Vault } from './vault.js';
 import { SearchIndex } from './search.js';
+import { Workspace } from './workspace.js';
 
 export interface ChangeEvent {
   /** Vault-relative paths that were added, changed or removed since the last event. */
@@ -11,11 +12,12 @@ export interface ChangeEvent {
 }
 
 /**
- * A vault, its search index and a watcher that keeps both current when
+ * A workspace folder, its search index and a watcher that keeps both current when
  * anything (you, an agent, a sync tool) changes the folder.
  */
 export class VaultService {
   readonly index = new SearchIndex();
+  readonly workspace: Workspace;
   private watcher: FSWatcher | null = null;
   private pending = new Set<string>();
   private timer: NodeJS.Timeout | null = null;
@@ -23,6 +25,7 @@ export class VaultService {
   private ready: Promise<void>;
 
   private constructor(readonly vault: Vault) {
+    this.workspace = new Workspace(vault);
     this.ready = this.rebuild();
   }
 

@@ -29,7 +29,7 @@ export function joinFrontmatter(frontmatter: string | null, body: string): strin
 export interface NoteMeta {
   title?: string;
   tags: string[];
-  /** Where an agent got this from: a vault path (Brain/Sources/x.pdf) or a URL. */
+  /** Where an agent got this from: a workspace path or a URL. */
   source?: string;
   summary?: string;
   /** For example summary, topic, person, project, idea. */
@@ -68,7 +68,7 @@ export function parseMeta(frontmatter: string | null): NoteMeta {
     .filter(Boolean);
   const source = Array.isArray(d.source) ? str(d.source[0]) : str(d.source);
   return {
-    title: str(d.title),
+    title: str(d.title) ?? str(d.name),
     tags: [...new Set(tags)],
     source,
     summary: str(d.summary) ?? str(d.description),

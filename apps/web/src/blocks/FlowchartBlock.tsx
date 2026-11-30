@@ -33,7 +33,7 @@ export const FLOWCHART_TEMPLATES: Record<string, string> = {
       First step
       Open questions
     Related
-      Notes in my Brain`,
+      Linked SOPs`,
 };
 
 /** A diagram written as Mermaid text: flowcharts, sequence diagrams, timelines and more. */

@@ -41,6 +41,21 @@ const PATHS = {
   user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.6-7 8-7s8 3 8 7',
   mail: 'M3 5h18v14H3zM3 6l9 7 9-7',
   close: 'M6 6l12 12M18 6L6 18',
+  home: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6',
+  workflow: 'M4 5h5v5H4zM15 14h5v5h-5zM9 7.5h4a2.5 2.5 0 0 1 2.5 2.5v4M6.5 10v6.5a2 2 0 0 0 2 2H15',
+  template: 'M5 3h10l4 4v14H5zM15 3v4h4M8 11h8M8 15h8M8 19h4',
+  book: 'M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3M9 7h6',
+  check: 'M5 12.5l4.5 4.5L19 7',
+  minus: 'M5 12h14',
+  fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
+  board: 'M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v13h-4z',
+  pdf: 'M6 3h9l4 4v14H6zM15 3v4h4M9 13h1.5a1.5 1.5 0 0 1 0 3H9v-4zm0 4v2M14 12v5M14 12h2M14 14.5h1.5',
+  play: 'M7 5l12 7-12 7z',
+  arrowLeft: 'M19 12H5M11 6l-6 6 6 6',
+  up: 'M12 19V5M6 11l6-6 6 6',
+  down: 'M12 5v14M6 13l6 6 6-6',
+  comment: 'M4 5h16v11H9l-5 4z',
 } as const;
 
 export type IconName = keyof typeof PATHS;

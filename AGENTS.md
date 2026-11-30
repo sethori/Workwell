@@ -1,14 +1,14 @@
 # Thoughtwell: agent guide
 
 ## What this project is
-Thoughtwell is a local-first desktop second brain (Electron, Linux AppImage). A vault is a plain folder of Markdown files: `Me/` holds the owner's notes, and `Brain/` is where their AI agents ingest material (`Inbox/` → `Sources/`, `Summaries/`, `Topics/`, `Log.md`). The vault's own `AGENTS.md` (template in `packages/vault/src/templates.ts`) tells those agents the rules. There is no server: sync and multi-user support are a later, optional backend. README.md has the features and the note format.
+Thoughtwell is a local-first desktop app for creating, tracking and managing workflows (Electron; Linux AppImage and Windows NSIS installer). A workspace is a plain folder of Markdown: `Workflows/<ID Title>/` (one folder per workflow: `workflow.md` with stages, tasks, assignees, fields and activity in YAML frontmatter, plus its documents), `Templates/<Name>/` (`template.md` plus document templates with `{{field}}` placeholders), `SOPs/`, and `Org/Org chart.md` (groups and people; tasks are assigned by id). The workspace's own `AGENTS.md` and the example procurement template come from `packages/vault/src/templates.ts`. There is no server: a shared multi-user backend is a later, optional addition. README.md has the features and file formats.
 
 ```
-apps/desktop     Electron main: VaultService, IPC handlers (main.ts), preload bridge, app:// + vault:// (protocols.ts), --smoke test; build/icon.svg (PNGs: scripts/icons.sh)
-apps/web         React + Vite + TipTap UI; reaches disk only via window.thoughtwell (lib/vault.ts)
-packages/mcp     MCP server for agents: tools over VaultService, Brain/-only writes (assertWritable); run by `--mcp` in the app
-packages/vault   Folder access (safe paths, atomic writes, import, attachments), search index, chokidar watcher; tests
-packages/shared  Markdown <-> editor JSON (markdown.ts, parse.ts), frontmatter, vault layout, bridge types, formulas, charts, theme
+apps/desktop     Electron main: IPC handlers (main.ts), preload bridge, app:// + vault:// (protocols.ts), updater (updates.ts), PDF export, --smoke (smoke.ts); build/icon.svg (PNGs: scripts/icons.sh)
+apps/web         React + Vite + TipTap UI (Home, Workflows, Templates, SOPs, Org chart); reaches disk only via window.thoughtwell (lib/vault.ts); app data in lib/data.ts
+packages/mcp     MCP server for agents: workflow tools over VaultService, writes only in workflow folders (assertWritable); run by `--mcp` in the app
+packages/vault   Folder access (safe paths, atomic writes, import), search index, watcher, Workspace (workflow/template/org operations); tests
+packages/shared  workflow.ts (templates, workflows, stage logic), org.ts, layout.ts, Markdown <-> editor JSON, frontmatter, bridge types, html.ts (PDF), formulas, charts, theme
 scripts/version.py  Release version from git tags (next / latest / stamp) + test_version.py
 ```
 
@@ -18,37 +18,41 @@ pnpm install                      # Node 22, pnpm 10
 pnpm dev                          # Vite :5173 + Electron window
 pnpm typecheck
 pnpm test                         # shared + vault unit tests, version tests
-pnpm desktop:package              # AppImage in apps/desktop/release
+pnpm desktop:package              # AppImage in apps/desktop/release (desktop:package:win on Windows: NSIS installer)
 THOUGHTWELL_RESOURCES=<dir containing web/> electron apps/desktop --smoke   # end-to-end check, throwaway vault
 node apps/desktop/scripts/mcp-smoke.mjs <electron or AppImage> [args]       # MCP mode over stdio, throwaway vault
 ```
 Generated, never commit: `node_modules/`, `dist/`, `apps/desktop/release/`, `apps/desktop/resources/`, `coverage/`, `.env`.
 
 ## Things every agent must know
-- **The vault is the user's real data.** Never run the app, tests or scripts against their vault (default `~/Thoughtwell`). Tests and `--smoke` use temp folders. Deleting goes to the system trash (`shell.trashItem`), never `rm`.
-- **Markdown is the storage format, not an export.** Every editor node needs a Markdown form in `markdown.ts` and a parse in `parse.ts`, and must round-trip (add a test in `packages/shared/test/markdown.test.ts`). Unknown content becomes `rawMarkdown` and is written back verbatim. A note is only written when the user edits it.
+- **The workspace is the user's real data.** Never run the app, tests or scripts against it (default `~/Workflows`; their old notes vault `~/Thoughtwell` too). Tests and `--smoke` use temp folders. Deleting goes to the system trash (`shell.trashItem`), never `rm`.
+- **Markdown is the storage format, not an export.** Every editor node needs a Markdown form in `markdown.ts` and a parse in `parse.ts`, and must round-trip (test in `packages/shared/test/markdown.test.ts`). Unknown content becomes `rawMarkdown`, written back verbatim. Workflow, template and org YAML must round-trip too, keeping unknown keys (`workflow.test.ts`, `org.test.ts`). A document is only written when the user edits it.
+- Workflow changes go through `Workspace` (`packages/vault/src/workspace.ts`): read, apply a pure function from `workflow.ts`, write with the version read, retry on conflict. Don't write `workflow.md` from the UI directly.
 - **All disk access goes through `Vault`** (`resolve()` blocks `..` and symlink escapes), and the web app reaches it only via the bridge (`packages/shared/src/bridge.ts`, `CALLS`). Add a call in all three places: bridge type, `CALLS`, handler in `main.ts`.
-- **MCP agents may write only inside `Brain/` and never delete.** Keep `assertWritable` on every write path, and add no delete tool. MCP owns stdout in `--mcp` mode: log to stderr only.
+- **MCP agents may write documents only inside `Workflows/<workflow>/` (not `workflow.md`: they use update_task/update_workflow/comment), and never delete.** Templates, SOPs and the org chart are read-only to them. Keep `assertWritable` on every write path, and add no delete tool. MCP owns stdout in `--mcp` mode: log to stderr only.
 - Writes are atomic and carry `expectedVersion` (inode:size:mtime, since Linux mtimes tick in coarse steps). A `conflict` means someone (often an agent) changed the file. Don't overwrite silently.
 - Errors cross `contextBridge` as `[code] message`. Use `errorCode`/`errorText` in the web app.
 - `vault://` serves HTML/JS as text and sandboxes everything except PDFs. Keep it that way: agents save untrusted web content.
-- Don't change the vault layout or AGENTS.md template rules lightly. Existing vaults and the user's agents depend on them, and the template is only written when missing.
+- Don't change the workspace layout, YAML keys or AGENTS.md template lightly: existing workspaces and agents depend on them. Starter files are written only into a new workspace.
 - `pnpm-lock.yaml` is committed; CI installs with `--frozen-lockfile`. Commit lockfile changes with the dependency change.
-- Self-update (`apps/desktop/src/updates.ts`) reads the latest GitHub release of `sethori/Thoughtwell` and needs its `Thoughtwell-<ver>-<arch>.AppImage` and `SHA256SUMS` assets. Keep those names in CI, and keep the swap in place (same path, rename in the same folder). The check on open runs only in release builds (not 0.0.0, `--smoke` or `--mcp`).
+- Self-update (`apps/desktop/src/updates.ts`) reads the latest GitHub release of `sethori/Thoughtwell` and needs `Thoughtwell-<ver>-x86_64.AppImage`, `Thoughtwell-Setup-<ver>-x64.exe` and `SHA256SUMS`. Keep those names in CI. Linux swaps the AppImage in place (same path); Windows runs the installer silently on quit. The check on open runs only in release builds (not 0.0.0, `--smoke` or `--mcp`). Renaming the product means keeping old copies able to find the new assets.
 - Say clearly what was and wasn't tested for real (unit tests vs. the smoke test vs. a person using the app vs. CI).
 
 ## Versioning and releases
 - Versions are `MAJOR.MINOR.PATCH`, and each part counts 0-9 before rolling over: `1.0.9 → 1.1.0`, `1.9.9 → 2.0.0`. The first release is `1.0.1`.
 - **Every push to `main` is a release.** The version comes from the `vX.Y.Z` tags (`vX.Y` = `vX.Y.0`), and nobody edits it by hand. Source keeps `0.0.0` in every `package.json`, and you must never commit a stamped version.
-- `.github/workflows/build.yml` runs typecheck, tests, the web build and the AppImage build plus smoke test on every push and PR. On `main` it also runs `scripts/version.py next`, then `stamp`, then publishes GitHub release `vX.Y.Z` with the AppImage and `SHA256SUMS`. The release notes are the commit subjects since the previous tag. Runs on the same ref are serialized (`concurrency: build-<ref>`). A waiting run can be superseded by a newer push, and the next release then includes its commits.
+- `.github/workflows/build.yml` runs typecheck, tests, the web build, and the AppImage and Windows builds plus their smoke tests on every push and PR. On `main` it also runs `scripts/version.py next`, then `stamp`, then publishes GitHub release `vX.Y.Z` with the AppImage, the installer and `SHA256SUMS`. The release notes are the commit subjects since the previous tag. Runs on the same ref are serialized (`concurrency: build-<ref>`). A waiting run can be superseded by a newer push, and the next release then includes its commits.
 
 ## Milestones
 - 2026-11-05: Phase 1 multi-user server (org tree, roles, review, co-editing, notifications). Renamed to Thoughtwell.
 - 2026-11-19: Automatic versioning and GitHub releases set up. The first release will be 1.0.1.
 - 2026-11-19: Pivot to local-first. Server, Postgres and Docker deploy removed; Markdown vault with Me/ and Brain/ areas for AI agents.
+- 2026-11-20: Self-update from GitHub releases; repo public under GPL-3.0-or-later.
+- 2026-11-30: Rebuilt as a workflow manager (workflows, templates, SOPs, org chart); notes/Brain removed; Windows installer added. Product name under review (Stepwell, Workwell, Flowwell…).
 
 ## Known open issues
-- Still to come: optional sync/multi-user backend, a built-in agent runner, `[[` link autocomplete, macOS/Windows builds.
+- Still to come: shared multi-user backend (assign to other people who see their own tasks), branching rules in templates (for example extra approval above an amount), PDF form filling, `[[` link autocomplete, macOS build, code signing for Windows.
+- The Windows build and its updater have been tested only by CI's smoke tests, not by a person on Windows. Whether `--mcp` works over stdio from the Windows GUI executable is checked by CI's MCP smoke test.
 - The AppImage needs glibc 2.39+ and FUSE 2, and it can't run as root. Without FUSE, `--appimage-extract-and-run` prints to stdout, which breaks `--mcp`: extract once and run `squashfs-root/thoughtwell --mcp` instead.
 
 ## How to work here (owner preferences)

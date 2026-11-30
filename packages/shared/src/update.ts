@@ -27,8 +27,13 @@ export function checksumFor(sums: string, fileName: string): string | null {
   return null;
 }
 
-/** The AppImage name electron-builder gives a release (see artifactName in apps/desktop/package.json). */
+/** The AppImage name electron-builder gives a release (see linux.artifactName in apps/desktop/package.json). */
 export function appImageName(version: string, nodeArch: string): string {
   const arch = nodeArch === 'x64' ? 'x86_64' : nodeArch;
   return `Thoughtwell-${version.replace(/^v/, '')}-${arch}.AppImage`;
+}
+
+/** The Windows installer's name in a release (see nsis.artifactName in apps/desktop/package.json). */
+export function installerName(version: string, nodeArch: string): string {
+  return `Thoughtwell-Setup-${version.replace(/^v/, '')}-${nodeArch}.exe`;
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appImageName, checksumFor, isNewer, parseVersion } from '../src/index.js';
+import { appImageName, checksumFor, installerName, isNewer, parseVersion } from '../src/index.js';
 
 test('parseVersion reads release tags', () => {
   assert.deepEqual(parseVersion('v1.0.3'), [1, 0, 3]);
@@ -32,4 +32,5 @@ test('checksumFor finds a file in sha256sum output', () => {
 test('appImageName matches the release asset names', () => {
   assert.equal(appImageName('v1.0.3', 'x64'), 'Thoughtwell-1.0.3-x86_64.AppImage');
   assert.equal(appImageName('1.0.3', 'arm64'), 'Thoughtwell-1.0.3-arm64.AppImage');
+  assert.equal(installerName('v1.1.0', 'x64'), 'Thoughtwell-Setup-1.1.0-x64.exe');
 });

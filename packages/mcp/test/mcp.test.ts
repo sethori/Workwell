@@ -8,7 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { VaultService } from '@notes/vault';
-import { createServer, findVault } from '../src/index.js';
+import { createServer, findWorkspace } from '../src/index.js';
 
 type Result = { isError?: boolean; content: { type: string; text: string }[] };
 
@@ -33,113 +33,105 @@ async function setup(t: { after: (fn: () => Promise<void>) => void }) {
   return { dir, service, client, call, json };
 }
 
-test('lists the tools and the process_inbox prompt, with server instructions', async (t) => {
+test('lists the tools and the status_report prompt, with server instructions', async (t) => {
   const { client } = await setup(t);
   const names = (await client.listTools()).tools.map((x) => x.name).sort();
-  assert.deepEqual(names, ['add_to_topic', 'append_log', 'backlinks', 'file_info', 'list_files', 'move_to_sources', 'owner_interests', 'read_note', 'related', 'save_summary', 'search', 'vault_overview', 'write_note']);
-  assert.match(client.getInstructions() ?? '', /cannot change it/);
-  const prompt = await client.getPrompt({ name: 'process_inbox' });
-  assert.match((prompt.messages[0]!.content as { text: string }).text, /Never create, edit, move or delete anything in `Me\/`/);
+  assert.deepEqual(names, [
+    'comment',
+    'file_info',
+    'get_org',
+    'get_workflow',
+    'list_files',
+    'list_templates',
+    'list_workflows',
+    'read_document',
+    'search',
+    'start_workflow',
+    'update_task',
+    'update_workflow',
+    'workspace_overview',
+    'write_document',
+  ]);
+  assert.match(client.getInstructions() ?? '', /Nothing can be deleted/);
+  assert.deepEqual((await client.listPrompts()).prompts.map((p) => p.name), ['status_report']);
 });
 
-test('a full inbox run: overview, move to sources, summary with topics and log', async (t) => {
-  const { dir, json, call } = await setup(t);
-  await writeFile(join(dir, 'Brain/Inbox/attention.pdf'), '%PDF fake');
-  const overview = await json('vault_overview');
-  assert.deepEqual(overview.inbox.map((i: { path: string }) => i.path), ['Brain/Inbox/attention.pdf']);
+test('an agent starts a workflow, works its tasks and writes a document', async (t) => {
+  const { dir, call, json } = await setup(t);
+  const overview = await json('workspace_overview');
+  assert.equal(overview.templates[0].name, 'Procurement request');
 
-  const info = await json('file_info', { path: 'Brain/Inbox/attention.pdf' });
-  assert.equal(info.kind, 'pdf');
-  assert.equal(info.absolutePath, join(dir, 'Brain/Inbox/attention.pdf'));
-  assert.ok((await call('read_note', { path: 'Brain/Inbox/attention.pdf' })).isError, 'binary files are not read as text');
+  const missing = await call('start_workflow', { template: 'Procurement request', title: 'Laptops' });
+  assert.ok(missing.isError && /Requester is required/.test(missing.content[0]!.text));
+  const started = await json('start_workflow', { template: 'procurement request', title: 'Laptops', fields: { requester: 'Seth', item: '5 laptops' } });
+  assert.equal(started.id, 'PR-0001');
+  assert.ok(started.files.includes(`${started.folder}/Request form.md`));
 
-  const moved = await json('move_to_sources', { path: 'Brain/Inbox/attention.pdf' });
-  assert.equal(moved.path, 'Brain/Sources/attention.pdf');
+  const w = await json('get_workflow', { workflow: 'PR-0001' });
+  assert.equal(w.stage, 'Request');
+  assert.equal(w.stages[0].tasks[0].id, 's1t1');
 
-  const saved = await json('save_summary', {
-    title: 'Attention Is All You Need',
-    source: moved.path,
-    summary: 'Transformers replace recurrence with self-attention.',
-    body: '## Key points\n\n- Self-attention\n- Parallel training',
-    tags: ['Machine Learning', '#papers'],
-    topics: ['Transformers'],
-  });
-  assert.equal(saved.path, 'Brain/Summaries/Attention Is All You Need.md');
+  let s = await json('update_task', { workflow: 'PR-0001', task_id: 's1t1', status: 'done' });
+  s = await json('update_task', { workflow: 'PR-0001', task_id: 's1t2', status: 'done', note: 'Budget line 4410' });
+  assert.equal(s.stage, 'Quotes');
+  s = await json('update_task', { workflow: 'PR-0001', task_id: 's2t1', person: 'bob', group: 'purchasing' });
+  assert.equal(s.open_tasks[0].assigned, 'bob · Purchasing');
+  assert.match(await readFile(join(dir, started.folder, 'workflow.md'), 'utf8'), /Assigned “Get at least three quotes” to bob · Purchasing/);
+  await json('comment', { workflow: 'PR-0001', text: 'Asked three vendors for quotes', agent: 'claude' });
 
-  const note = await json('read_note', { path: saved.path });
-  assert.equal(note.meta.type, 'summary');
-  assert.equal(note.meta.source, 'Brain/Sources/attention.pdf');
-  assert.deepEqual(note.meta.tags, ['machine-learning', 'papers']);
-  assert.equal(note.meta.author, 'test-agent', 'author comes from the MCP client name');
-  assert.match(note.content, /^---\n[\s\S]*\n---\n\n# Attention Is All You Need\n\n## Key points/);
+  const file = await readFile(join(dir, started.folder, 'workflow.md'), 'utf8');
+  assert.match(file, /by: test-agent/);
+  assert.match(file, /by: claude/);
+  assert.match(file, /Budget line 4410/);
 
-  const topic = await readFile(join(dir, 'Brain/Topics/Transformers.md'), 'utf8');
-  assert.match(topic, /type: topic/);
-  assert.match(topic, /- \[\[Attention Is All You Need\]\]: Transformers replace/);
-  await json('add_to_topic', { topic: 'Transformers', line: '[[Attention Is All You Need]]: Transformers replace recurrence with self-attention.' });
-  assert.equal((await readFile(join(dir, 'Brain/Topics/Transformers.md'), 'utf8')).match(/Attention Is All/g)!.length, 1, 'no duplicate lines');
+  // A new document, then an update to it with its version.
+  const path = `${started.folder}/Vendor summary.md`;
+  await json('write_document', { path, content: '# Vendors\n' });
+  const again = await call('write_document', { path, content: 'blind overwrite' });
+  assert.ok(again.isError && /Read it first/.test(again.content[0]!.text));
+  const doc = await json('read_document', { path });
+  await json('write_document', { path, content: '# Vendors\n\nDell, Lenovo.\n', expected_version: doc.version });
+  assert.match(await readFile(join(dir, path), 'utf8'), /Dell, Lenovo/);
 
-  const log = await readFile(join(dir, 'Brain/Log.md'), 'utf8');
-  assert.match(log, /· test-agent · Summarized \[\[Attention Is All You Need\]\] from Brain\/Sources\/attention.pdf\.\n$/);
-
-  // Now searchable, linked and visible in the overview.
-  assert.equal((await json('search', { query: 'self-attention' }))[0].path, saved.path);
-  assert.deepEqual((await json('backlinks', { path: saved.path })).map((h: { path: string }) => h.path).sort(), ['Brain/Log.md', 'Brain/Topics/Transformers.md']);
-  assert.ok((await json('vault_overview')).tags.some((x: { tag: string }) => x.tag === 'papers'));
-  assert.ok((await call('save_summary', { title: 'Attention Is All You Need', source: 'x', summary: 'y', body: 'z' })).isError, 'no silent overwrite');
+  const list = await json('list_workflows', { assigned_to: 'bob' });
+  assert.equal(list.length, 1);
+  assert.equal((await json('search', { query: 'Lenovo' }))[0].path, path);
+  assert.equal((await json('list_workflows', { status: 'done' })).length, 0);
 });
 
-test("Me/ is read-only, nothing escapes the vault, and existing files are not replaced blindly", async (t) => {
-  const { json, call } = await setup(t);
-  for (const path of ['Me/Hacked.md', 'AGENTS.md', 'Brain', '../outside.md', 'Brain/../Me/x.md', 'Brain/.hidden.md']) {
-    const r = await call('write_note', { path, content: 'x' });
-    assert.ok(r.isError, `write to ${path} should fail`);
+test('agents cannot change templates, SOPs, the org chart or workflow.md, nor leave the workspace', async (t) => {
+  const { dir, call, json } = await setup(t);
+  const { folder } = await json('start_workflow', { template: 'Procurement request', title: 'Chairs', fields: { requester: 'A', item: 'chairs' } });
+  for (const path of ['SOPs/Procurement.md', 'Org/Org chart.md', 'Templates/Procurement request/Request form.md', `${folder}/workflow.md`, 'Workflows/x.md', '../escape.md', `${folder}/.hidden.md`, 'AGENTS.md']) {
+    const r = await call('write_document', { path, content: 'x' });
+    assert.ok(r.isError, `wrote ${path}`);
   }
-  assert.match((await call('write_note', { path: 'Me/Hacked.md', content: 'x' })).content[0]!.text, /read-only/);
-  assert.ok((await call('read_note', { path: '../../etc/passwd' })).isError);
-  assert.ok((await call('move_to_sources', { path: 'Me/Welcome.md' })).isError, 'only inbox items move');
-  assert.ok((await call('list_files', { folder: '..' })).isError);
-
-  // The owner's notes can be read.
-  assert.match((await json('read_note', { path: 'Me/Welcome.md' })).content, /Welcome to Thoughtwell/);
-
-  const created = await json('write_note', { path: 'Brain/Topics/Ideas.md', content: '# Ideas\n' });
-  assert.equal(created.created, true);
-  assert.match((await call('write_note', { path: 'Brain/Topics/Ideas.md', content: 'again' })).content[0]!.text, /expected_version/);
-  const read = await json('read_note', { path: 'Brain/Topics/Ideas.md' });
-  await json('write_note', { path: 'Brain/Topics/Ideas.md', content: '# Ideas\n\nmore\n', expected_version: read.version });
-  // Straight away, within the same filesystem clock tick: the old version must still be refused.
-  assert.match((await call('write_note', { path: 'Brain/Topics/Ideas.md', content: 'stale', expected_version: read.version })).content[0]!.text, /conflict/);
+  const before = await readFile(join(dir, 'SOPs/Procurement.md'), 'utf8');
+  assert.match(before, /# Procurement/);
+  const outside = await call('read_document', { path: '../../etc/passwd' });
+  assert.ok(outside.isError);
+  assert.ok((await call('get_workflow', { workflow: 'PR-9999' })).isError);
 });
 
-test("owner_interests reads the owner's notes", async (t) => {
-  const { dir, service, json } = await setup(t);
-  await writeFile(join(dir, 'Me/Garden.md'), '---\ntags: [gardening]\n---\n# Garden plans\nTomatoes, compost and raised beds. More compost.');
-  await service.touched('Me/Garden.md');
-  const r = await json('owner_interests');
-  assert.ok(r.tags.some((x: { tag: string }) => x.tag === 'gardening'));
-  assert.ok(r.themes.includes('compost'));
-  assert.ok(r.recentNotes.some((n: { path: string }) => n.path === 'Me/Garden.md'));
-});
-
-test('the command-line server speaks MCP over stdio and finds the vault from app settings', async (t) => {
+test('the command-line server speaks MCP over stdio and finds the workspace from app settings', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'thoughtwell-mcp-cli-'));
   const settings = await mkdtemp(join(tmpdir(), 'thoughtwell-settings-'));
   t.after(() => Promise.all([rm(dir, { recursive: true, force: true }), rm(settings, { recursive: true, force: true })]).then(() => {}));
-  await writeFile(join(settings, 'settings.json'), JSON.stringify({ vaultPath: dir }));
-  assert.equal(findVault([], settings), dir);
-  assert.equal(findVault(['--vault', '/x'], settings), '/x');
+  await writeFile(join(settings, 'settings.json'), JSON.stringify({ workspacePath: dir }));
+  assert.equal(findWorkspace([], settings), dir);
+  assert.equal(findWorkspace(['--workspace', '/x'], settings), '/x');
+  assert.equal(findWorkspace(['--vault', '/y'], settings), '/y');
 
   const here = dirname(fileURLToPath(import.meta.url));
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: ['--import', 'tsx', join(here, '../src/cli.ts'), '--vault', dir],
+    args: ['--import', 'tsx', join(here, '../src/cli.ts'), '--workspace', dir],
     cwd: join(here, '..'),
     stderr: 'pipe',
   });
   const client = new Client({ name: 'stdio-test', version: '1.0.0' });
   await client.connect(transport);
   t.after(() => client.close());
-  const r = (await client.callTool({ name: 'vault_overview', arguments: {} })) as Result;
+  const r = (await client.callTool({ name: 'workspace_overview', arguments: {} })) as Result;
   assert.equal(JSON.parse(r.content[0]!.text).root, dir);
 });

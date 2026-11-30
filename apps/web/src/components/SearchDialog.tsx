@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { Area } from '@notes/shared';
+import type { Section } from '@notes/shared';
 import { tw, type SearchHit } from '../lib/vault';
 import { Icon } from './Icon';
 
-/** Ctrl+K: search every note and file in the vault, or only one area. */
+/** Ctrl+K: search workflows, documents, templates, SOPs and the org chart. */
 export function SearchDialog({ onOpen, onClose }: { onOpen: (path: string) => void; onClose: () => void }) {
   const [q, setQ] = useState('');
-  const [area, setArea] = useState<Area | undefined>(undefined);
+  const [area, setArea] = useState<Section | undefined>(undefined);
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -42,7 +42,7 @@ export function SearchDialog({ onOpen, onClose }: { onOpen: (path: string) => vo
           <input
             ref={input}
             value={q}
-            placeholder="Search notes, summaries and files"
+            placeholder="Search workflows, documents and SOPs"
             aria-label="Search"
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
@@ -60,8 +60,9 @@ export function SearchDialog({ onOpen, onClose }: { onOpen: (path: string) => vo
         <div className="segs">
           {([
             [undefined, 'Everything'],
-            ['me', 'Me'],
-            ['brain', 'Brain'],
+            ['workflows', 'Workflows'],
+            ['sops', 'SOPs'],
+            ['templates', 'Templates'],
           ] as const).map(([a, label]) => (
             <button key={label} type="button" className={`seg ${area === a ? 'on' : ''}`} onClick={() => setArea(a)}>
               {label}

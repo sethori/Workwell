@@ -2,7 +2,7 @@ import { constants, existsSync, realpathSync } from 'node:fs';
 import { copyFile, cp, lstat, mkdir, open, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
-import { AREA_DIR, ATTACHMENTS_DIR, BRAIN_DIRS, fileKind, safeFileName, type Entry } from '@notes/shared';
+import { ATTACHMENTS_DIR, DIRS, fileKind, safeFileName, type Entry } from '@notes/shared';
 
 export type { Entry };
 import { starterFiles } from './templates.js';
@@ -31,14 +31,14 @@ export const MAX_INDEXED_BYTES = 4 * 1024 * 1024;
 
 const toPosix = (p: string) => p.split(sep).join('/');
 
-/** Hidden files and folders (.git, .obsidian, .thoughtwell, editor swap files) are left out of the tree. */
+/** Hidden files and folders (.git, .obsidian, .thoughtwell, editor swap files) are left out. */
 export function isHidden(rel: string): boolean {
   return rel.split('/').some((part) => part.startsWith('.') || part === 'node_modules' || part.endsWith('~'));
 }
 
 /**
- * A vault on disk. Every path from outside is vault-relative and checked so it
- * cannot reach outside the folder, including through symlinks.
+ * A workspace folder on disk. Every path from outside is relative to it and
+ * checked so it cannot reach outside the folder, including through symlinks.
  */
 export class Vault {
   readonly root: string;
@@ -49,12 +49,15 @@ export class Vault {
     this.realRoot = realpathSync(this.root);
   }
 
-  /** Opens (and if needed creates) a vault, adding any missing standard folders and starter files. */
-  static async open(root: string, today = new Date().toISOString().slice(0, 10)): Promise<Vault> {
+  /** Opens (and if needed creates) a workspace, adding any missing standard folders, and starter files to a new one. */
+  static async open(root: string): Promise<Vault> {
     await mkdir(root, { recursive: true });
     const v = new Vault(root);
-    for (const dir of [AREA_DIR.me, AREA_DIR.brain, ...Object.values(BRAIN_DIRS)]) await mkdir(join(v.root, dir), { recursive: true });
-    for (const [rel, content] of Object.entries(starterFiles(today))) {
+    // Starter files go only into a new workspace, so deleting the example template keeps it deleted.
+    const fresh = !existsSync(join(v.root, DIRS.workflows));
+    for (const dir of Object.values(DIRS)) await mkdir(join(v.root, dir), { recursive: true });
+    for (const [rel, content] of Object.entries(fresh ? starterFiles() : {})) {
+      await mkdir(dirname(join(v.root, rel)), { recursive: true });
       // 'wx' fails if the file exists, so nothing of yours is replaced.
       await writeFile(join(v.root, rel), content, { flag: 'wx' }).catch((e: NodeJS.ErrnoException) => {
         if (e.code !== 'EEXIST') throw e;
@@ -67,12 +70,12 @@ export class Vault {
   resolve(rel: string): string {
     if (typeof rel !== 'string' || rel.includes('\0')) throw new VaultError('invalid', 'Invalid path');
     const abs = resolve(this.root, rel.replace(/^\/+/, ''));
-    if (abs !== this.root && !abs.startsWith(this.root + sep)) throw new VaultError('outside', 'That path is outside the vault');
+    if (abs !== this.root && !abs.startsWith(this.root + sep)) throw new VaultError('outside', 'That path is outside the workspace');
     // Follow symlinks on the part that exists, so a link cannot point out of the vault.
     let probe = abs;
     while (!existsSync(probe) && probe !== this.root) probe = dirname(probe);
     const real = realpathSync(probe);
-    if (real !== this.realRoot && !real.startsWith(this.realRoot + sep)) throw new VaultError('outside', 'That path is outside the vault');
+    if (real !== this.realRoot && !real.startsWith(this.realRoot + sep)) throw new VaultError('outside', 'That path is outside the workspace');
     return abs;
   }
 
@@ -80,8 +83,8 @@ export class Vault {
     return toPosix(relative(this.root, abs));
   }
 
-  /** Every visible file and folder, folders first, then by name. */
-  async list(): Promise<Entry[]> {
+  /** Every visible file and folder (under a folder, or everywhere), sorted by path. */
+  async list(under = ''): Promise<Entry[]> {
     const out: Entry[] = [];
     const walk = async (absDir: string): Promise<void> => {
       const items = await readdir(absDir, { withFileTypes: true }).catch(() => []);
@@ -100,7 +103,7 @@ export class Vault {
         }
       }
     };
-    await walk(this.root);
+    await walk(this.resolve(under));
     return out.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true, sensitivity: 'base' }));
   }
 
@@ -125,9 +128,9 @@ export class Vault {
     const current = await stat(abs).catch(() => null);
     if (opts.create && current) throw new VaultError('exists', `${rel} already exists`);
     if (opts.expectedVersion != null && current && versionOf(current) !== opts.expectedVersion) {
-      throw new VaultError('conflict', `${rel} was changed outside Thoughtwell`);
+      throw new VaultError('conflict', `${rel} was changed by someone else`);
     }
-    if (opts.expectedVersion != null && !current) throw new VaultError('conflict', `${rel} was moved or deleted outside Thoughtwell`);
+    if (opts.expectedVersion != null && !current) throw new VaultError('conflict', `${rel} was moved or deleted by someone else`);
     await mkdir(dirname(abs), { recursive: true });
     const tmp = join(dirname(abs), `.${basename(abs)}.${randomBytes(4).toString('hex')}.tmp`);
     const fh = await open(tmp, 'w', current ? current.mode & 0o777 : 0o644);
@@ -170,8 +173,8 @@ export class Vault {
 
   private guard(rel: string) {
     const clean = rel.replace(/^\/+|\/+$/g, '');
-    if (clean === '' || clean === AREA_DIR.me || clean === AREA_DIR.brain) {
-      throw new VaultError('protected', 'The Me and Brain folders cannot be moved, renamed or deleted');
+    if (clean === '' || (Object.values(DIRS) as string[]).includes(clean)) {
+      throw new VaultError('protected', `The ${Object.values(DIRS).join(', ')} folders can't be moved, renamed or deleted`);
     }
   }
 
@@ -206,8 +209,8 @@ export class Vault {
     return { path, link: encodeURI(path.slice(noteDir ? noteDir.length + 1 : 0)) };
   }
 
-  /** Copies files or folders from elsewhere on the computer into the vault (by default, the Brain inbox). */
-  async importPaths(absPaths: string[], destDir: string = BRAIN_DIRS.inbox): Promise<string[]> {
+  /** Copies files or folders from elsewhere on the computer into the workspace. */
+  async importPaths(absPaths: string[], destDir: string): Promise<string[]> {
     this.resolve(destDir);
     const out: string[] = [];
     for (const src of absPaths) {

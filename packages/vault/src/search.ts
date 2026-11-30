@@ -1,16 +1,16 @@
-import { areaOf, inlineTags, noteName, parseMeta, splitFrontmatter, wikilinks, type Area, type FileKind, type NoteMeta, type SearchHit } from '@notes/shared';
+import { dirname, inlineTags, noteName, parseMeta, sectionOf, splitFrontmatter, wikilinks, type FileKind, type NoteMeta, type SearchHit, type Section } from '@notes/shared';
 
 export type { SearchHit };
 
 /**
- * An in-memory search index over the vault. Small and dependency-free: BM25
+ * An in-memory search index over the workspace. Small and dependency-free: BM25
  * ranking over words, with titles and tags weighted up. Rebuilt at start and
  * kept current from file-watcher events.
  */
 
 export interface IndexedDoc {
   path: string;
-  area: Area | null;
+  section: Section | null;
   kind: FileKind;
   title: string;
   meta: NoteMeta;
@@ -90,7 +90,9 @@ export class SearchIndex {
     add(meta.tags.flatMap((t) => tokenize(t)), 3);
     add(tokenize(meta.summary ?? ''), 2);
     add(tokenize(text), 1);
-    this.put({ path, area: areaOf(path), kind: 'note', title, meta, text, links: wikilinks(body), terms: counts, length: sum(counts), mtime });
+    // Workflows and templates keep their tasks and fields in frontmatter: make those findable too.
+    if (frontmatter && /^type:\s*(workflow|template|org)\b/m.test(frontmatter)) add(tokenize(frontmatter.replace(/^\s*[a-z_]+:/gm, ' ')), 1);
+    this.put({ path, section: sectionOf(path), kind: 'note', title, meta, text, links: wikilinks(body), terms: counts, length: sum(counts), mtime });
   }
 
   /** Adds a file that is not a note (PDF, video…), searchable by its name. */
@@ -98,7 +100,7 @@ export class SearchIndex {
     const name = path.split('/').pop() ?? path;
     const counts = new Map<string, number>();
     for (const w of tokenize(name.replace(/\.[^.]+$/, ''))) counts.set(w, (counts.get(w) ?? 0) + 3);
-    this.put({ path, area: areaOf(path), kind, title: name, meta: { tags: [] }, text: '', links: [], terms: counts, length: sum(counts), mtime });
+    this.put({ path, section: sectionOf(path), kind, title: name, meta: { tags: [] }, text: '', links: [], terms: counts, length: sum(counts), mtime });
   }
 
   remove(path: string): void {
@@ -143,17 +145,17 @@ export class SearchIndex {
   }
 
   private hit(doc: IndexedDoc, score: number, words: string[]): SearchHit {
-    return { path: doc.path, area: doc.area, kind: doc.kind, title: doc.title, summary: doc.meta.summary, tags: doc.meta.tags, snippet: snippet(doc.text, words), score };
+    return { path: doc.path, section: doc.section, kind: doc.kind, title: doc.title, summary: doc.meta.summary, tags: doc.meta.tags, snippet: snippet(doc.text, words), score };
   }
 
-  search(query: string, opts: { area?: Area; limit?: number } = {}): SearchHit[] {
+  search(query: string, opts: { section?: Section; limit?: number } = {}): SearchHit[] {
     const words = tokenize(query);
     const q = query.trim().toLowerCase();
     if (!words.length && !q) return [];
     const terms = new Map(words.map((w) => [w, 1]));
     const hits: SearchHit[] = [];
     for (const doc of this.docs.values()) {
-      if (opts.area && doc.area !== opts.area) continue;
+      if (opts.section && doc.section !== opts.section) continue;
       let s = this.score(doc, terms);
       // Prefix matches on titles, so "agen" finds "Agents" while typing.
       const title = doc.title.toLowerCase();
@@ -165,49 +167,6 @@ export class SearchIndex {
     return hits.sort((a, b) => b.score - a.score).slice(0, opts.limit ?? 50);
   }
 
-  /** The words that best describe a note: its own most distinctive terms. */
-  keyTerms(path: string, count = 16): string[] {
-    const doc = this.docs.get(path);
-    if (!doc) return [];
-    return [...doc.terms.entries()]
-      .map(([t, tf]) => [t, tf * this.idf(t)] as const)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, count)
-      .map(([t]) => t);
-  }
-
-  /**
-   * Notes in an area that relate to the given note (or free text): shared
-   * distinctive words, shared tags, and wikilinks in either direction.
-   */
-  related(input: { path?: string; text?: string }, opts: { area?: Area; limit?: number } = {}): SearchHit[] {
-    const self = input.path ? this.docs.get(input.path) : undefined;
-    const terms = new Map<string, number>();
-    if (self) for (const t of this.keyTerms(self.path)) terms.set(t, 1);
-    if (input.text) {
-      const counts = new Map<string, number>();
-      for (const w of tokenize(input.text)) counts.set(w, (counts.get(w) ?? 0) + 1);
-      [...counts.entries()]
-        .sort((a, b) => b[1] * this.idf(b[0]) - a[1] * this.idf(a[0]))
-        .slice(0, 16)
-        .forEach(([t]) => terms.set(t, 1));
-    }
-    const tags = new Set(self?.meta.tags ?? []);
-    const name = self ? noteName(self.path).toLowerCase() : '';
-    const linksOut = new Set((self?.links ?? []).map((l) => l.toLowerCase()));
-    const hits: SearchHit[] = [];
-    for (const doc of this.docs.values()) {
-      if (doc.path === input.path) continue;
-      if (opts.area && doc.area !== opts.area) continue;
-      let s = this.score(doc, terms);
-      s += doc.meta.tags.filter((t) => tags.has(t)).length * 4;
-      if (linksOut.has(noteName(doc.path).toLowerCase()) || linksOut.has(doc.title.toLowerCase())) s += 8;
-      if (name && doc.links.some((l) => l.toLowerCase() === name)) s += 8;
-      if (s > 0.5) hits.push(this.hit(doc, s, [...terms.keys()]));
-    }
-    return hits.sort((a, b) => b.score - a.score).slice(0, opts.limit ?? 12);
-  }
-
   /** Notes that link to this one with [[its name]]. */
   backlinks(path: string): SearchHit[] {
     const name = noteName(path).toLowerCase();
@@ -217,28 +176,18 @@ export class SearchIndex {
       .map((d) => this.hit(d, 1, []));
   }
 
-  /** The note a [[wikilink]] points to: by file name, then title. Prefers the same area. */
+  /** The document a [[wikilink]] points to: by file name, then title. Prefers the same folder, then the same section. */
   resolveLink(target: string, fromPath?: string): string | null {
     const t = target.trim().replace(/\.md$/i, '').toLowerCase();
     const withPath = t.includes('/');
-    const area = fromPath ? areaOf(fromPath) : null;
+    const near = (d: IndexedDoc) => (fromPath ? (dirname(d.path) === dirname(fromPath) ? 2 : d.section === sectionOf(fromPath) ? 1 : 0) : 0);
     const notes = this.all().filter((d) => d.kind === 'note');
     const matches = notes.filter((d) =>
       withPath ? d.path.toLowerCase().replace(/\.md$/, '').endsWith(t) : noteName(d.path).toLowerCase() === t,
     );
     const pool = matches.length ? matches : notes.filter((d) => d.title.toLowerCase() === t);
     if (!pool.length) return null;
-    return (pool.find((d) => d.area === area) ?? pool.sort((a, b) => a.path.length - b.path.length)[0]!).path;
-  }
-
-  /** Every tag in use, with how many notes carry it. */
-  tags(area?: Area): { tag: string; count: number }[] {
-    const counts = new Map<string, number>();
-    for (const d of this.docs.values()) {
-      if (area && d.area !== area) continue;
-      for (const t of d.meta.tags) counts.set(t, (counts.get(t) ?? 0) + 1);
-    }
-    return [...counts.entries()].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+    return pool.sort((a, b) => near(b) - near(a) || a.path.length - b.path.length)[0]!.path;
   }
 }
 

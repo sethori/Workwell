@@ -3,26 +3,25 @@ import { createPortal } from 'react-dom';
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import type { EditorView } from '@tiptap/pm/view';
 import {
-  areaOf,
   dirname,
   docToMarkdown,
   joinFrontmatter,
   joinPath,
   markdownToDoc,
   noteName,
-  parseMeta,
   safeFileName,
   splitFrontmatter,
-  type NoteMeta,
+  templateDirOf,
+  workflowDirOf,
   type PMNode,
 } from '@notes/shared';
 import { CODE_LANGUAGES, extensions, placeholder } from '../lib/extensions';
 import { currentCell, insertColumnFormula } from '../lib/formulas';
-import { errorCode, errorText, resolveFromNote, setCurrentNote, tw } from '../lib/vault';
+import { useData } from '../lib/data';
+import { errorCode, errorText, resolveFromNote, setCurrentNote, tw, type SearchHit } from '../lib/vault';
 import { Icon } from './Icon';
 import { ConfirmDialog } from './Dialog';
 import { attachImage, ToolsPanel } from './ToolsPanel';
-import { RelatedPanel } from './RelatedPanel';
 
 type SaveState = 'saved' | 'unsaved' | 'saving' | 'conflict' | 'gone' | 'error';
 
@@ -37,7 +36,6 @@ const SAVE_LABEL: Record<SaveState, string> = {
 
 interface Loaded {
   frontmatter: string | null;
-  meta: NoteMeta;
   doc: PMNode;
   /** The file's text as last read or written, to tell our own changes from others'. */
   text: string;
@@ -47,7 +45,8 @@ interface Loaded {
   n: number;
 }
 
-export function NoteView({
+/** A Markdown document (a workflow's form, an SOP, a document template), edited in place and saved as you type. */
+export function DocumentView({
   path,
   changed,
   rightSlot,
@@ -65,14 +64,16 @@ export function NoteView({
   onClosed: () => void;
   notify: (msg: string) => void;
 }) {
-  const area = areaOf(path);
+  const { workflows, templates } = useData();
   const [note, setNote] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [state, setState] = useState<SaveState>('saved');
-  // Brain notes are your agents' work: they open for reading, and you choose to edit.
-  const [editing, setEditing] = useState(area !== 'brain');
-  const [draft, setDraft] = useState('');
+  const [, setDraft] = useState('');
   const [confirmTrash, setConfirmTrash] = useState(false);
+  const wdir = workflowDirOf(path);
+  const tdir = templateDirOf(path);
+  const workflow = wdir ? workflows.find((w) => w.dir === wdir)?.workflow : undefined;
+  const template = tdir ? templates.find((t) => t.dir === tdir)?.template : undefined;
   const editorRef = useRef<Editor | null>(null);
   const noteRef = useRef<Loaded | null>(null);
   const timer = useRef<number | null>(null);
@@ -83,7 +84,7 @@ export function NoteView({
     try {
       const { content, version } = await tw.read(path);
       const { frontmatter, body } = splitFrontmatter(content);
-      const loaded: Loaded = { frontmatter, meta: parseMeta(frontmatter), doc: markdownToDoc(body), text: content, version, n: (noteRef.current?.n ?? 0) + 1 };
+      const loaded: Loaded = { frontmatter, doc: markdownToDoc(body), text: content, version, n: (noteRef.current?.n ?? 0) + 1 };
       setCurrentNote(path);
       noteRef.current = loaded;
       dirty.current = false;
@@ -200,7 +201,7 @@ export function NoteView({
       e.preventDefault();
       const found = await tw.resolveLink(wiki.dataset.target, path);
       if (found) onOpen(found);
-      else notify(`No note named "${wiki.dataset.target}" yet`);
+      else notify(`No document named "${wiki.dataset.target}" yet`);
       return;
     }
     const a = target.closest('a');
@@ -223,7 +224,7 @@ export function NoteView({
   }
   if (!note) return <div className="stage" />;
 
-  const editable = editing && state !== 'gone';
+  const editable = state !== 'gone';
   return (
     <>
       <div className="topbar">
@@ -231,11 +232,23 @@ export function NoteView({
         <TitleInput key={path} value={noteName(path)} onCommit={(t) => void rename(t)} />
         <span className={`chip ${state === 'conflict' || state === 'error' || state === 'gone' ? 'bad' : state === 'saved' ? '' : 'warn'}`}>{SAVE_LABEL[state]}</span>
         <span className="push" />
-        {area === 'brain' && (
-          <button type="button" className={`btn ${editing ? 'pri' : ''}`} onClick={() => setEditing((v) => !v)} title="Brain notes belong to your agents; edit them only when you mean to">
-            {editing ? 'Done editing' : 'Edit'}
-          </button>
-        )}
+        <button
+          type="button"
+          className="ib"
+          title="Export as PDF"
+          aria-label="Export as PDF"
+          onClick={async () => {
+            await save();
+            try {
+              const saved = await tw.exportPdf(path);
+              if (saved) notify(`Saved ${saved}`);
+            } catch (e) {
+              notify(errorText(e));
+            }
+          }}
+        >
+          <Icon name="pdf" />
+        </button>
         <button type="button" className="ib" title="Show in file manager" aria-label="Show in file manager" onClick={() => void tw.reveal(path)}>
           <Icon name="folder" />
         </button>
@@ -248,10 +261,25 @@ export function NoteView({
       </div>
       {editable && editorRef.current && <FormatBar editor={editorRef.current} />}
       <div className="stage" onClick={(e) => void onClickSheet(e)}>
-        <div className="crumbs">{dirname(path).split('/').join(' / ')}</div>
+        {wdir ? (
+          <button type="button" className="crumbs link-btn" onClick={(e) => (e.stopPropagation(), onOpen(wdir))}>
+            <Icon name="arrowLeft" small /> {workflow ? `${workflow.id} · ${workflow.title}` : wdir}
+          </button>
+        ) : tdir ? (
+          <button type="button" className="crumbs link-btn" onClick={(e) => (e.stopPropagation(), onOpen(tdir))}>
+            <Icon name="arrowLeft" small /> Template: {template?.name ?? tdir}
+          </button>
+        ) : (
+          <div className="crumbs">{dirname(path).split('/').join(' / ')}</div>
+        )}
+        {tdir && (
+          <div className="banner">
+            This is a document template. Each new workflow gets a copy, with placeholders such as {'{{id}}'}, {'{{title}}'} and the template's fields filled in.
+          </div>
+        )}
         {state === 'conflict' && (
           <div className="banner warn">
-            This note changed on disk while you were editing it (perhaps an agent updated it).
+            This document changed on disk while you were editing it (perhaps an agent updated it).
             <span className="push" />
             <button type="button" className="btn" onClick={() => void load()}>
               Load the version on disk
@@ -261,8 +289,7 @@ export function NoteView({
             </button>
           </div>
         )}
-        {state === 'gone' && <div className="banner bad">This note was moved or deleted outside Thoughtwell. Copy anything you need from it.</div>}
-        <Properties meta={note.meta} path={path} onOpen={onOpen} />
+        {state === 'gone' && <div className="banner bad">This document was moved or deleted. Copy anything you need from it.</div>}
         <div className="sheet">
           <NoteEditor
             key={note.n}
@@ -283,9 +310,9 @@ export function NoteView({
       </div>
       {rightSlot &&
         createPortal(
-          <aside className="right" aria-label="Note tools">
+          <aside className="right" aria-label="Document tools">
             <ToolsPanel editor={editable ? editorRef.current : null} notePath={path} notify={notify} />
-            <RelatedPanel path={path} draft={draft} version={changed.n} onOpen={onOpen} />
+            <Backlinks path={path} version={changed.n} onOpen={onOpen} />
           </aside>,
           rightSlot,
         )}
@@ -314,7 +341,7 @@ function TitleInput({ value, onCommit }: { value: string; onCommit: (v: string) 
   return (
     <input
       className="title-input"
-      aria-label="Note name (the file name)"
+      aria-label="Document name (the file name)"
       value={v}
       onChange={(e) => setV(e.target.value)}
       onBlur={() => onCommit(v)}
@@ -329,42 +356,28 @@ function TitleInput({ value, onCommit }: { value: string; onCommit: (v: string) 
   );
 }
 
-/** What an agent recorded about a note: its kind, source, tags and one-line summary. */
-function Properties({ meta, path, onOpen }: { meta: NoteMeta; path: string; onOpen: (p: string) => void }) {
-  if (!meta.type && !meta.source && !meta.tags.length && !meta.summary && !meta.author) return null;
-  const source = meta.source;
-  const isUrl = source && /^https?:/i.test(source);
+/** Documents that link here with [[its name]]. */
+function Backlinks({ path, version, onOpen }: { path: string; version: number; onOpen: (p: string) => void }) {
+  const [hits, setHits] = useState<SearchHit[]>([]);
+  useEffect(() => {
+    void tw.backlinks(path).then(setHits);
+  }, [path, version]);
+  if (!hits.length) return null;
   return (
-    <div className="props">
-      <div className="props-row">
-        {meta.type && <span className="chip">{meta.type}</span>}
-        {meta.author && <span className="chip">by {meta.author}</span>}
-        {source && (
-          <button
-            type="button"
-            className="link-btn"
-            title={source}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (isUrl) return void tw.openUrl(source);
-              // Agents write vault paths from the root (Brain/Sources/x.pdf); a path relative to the note works too.
-              const fromRoot = source.replace(/^\/+/, '');
-              const target = areaOf(fromRoot) ? fromRoot : resolveFromNote(source, path);
-              if (target) onOpen(target);
-              else void tw.resolveLink(source, path).then((p) => p && onOpen(p));
-            }}
-          >
-            Source: {source.split('/').pop()}
-          </button>
-        )}
-        {meta.tags.map((t) => (
-          <span key={t} className="tagchip">
-            #{t}
-          </span>
-        ))}
+    <>
+      <div className="sech">
+        <span>Linked from</span>
       </div>
-      {meta.summary && <div className="props-summary">{meta.summary}</div>}
-    </div>
+      {hits.map((h) => (
+        <button key={h.path} type="button" className="rel" onClick={() => onOpen(h.path)} title={h.path}>
+          <span className="rel-t">
+            <Icon name="note" small />
+            {h.title}
+          </span>
+          <span className="rel-path">{dirname(h.path)}</span>
+        </button>
+      ))}
+    </>
   );
 }
 

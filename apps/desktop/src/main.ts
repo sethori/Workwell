@@ -1,20 +1,26 @@
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron';
-import { AREA_DIR, BRAIN_DIRS } from '@notes/shared';
+import { DIRS, dirname as posixDirname, markdownToHtmlPage, noteName, ORG_FILE } from '@notes/shared';
 import { VaultError, VaultService } from '@notes/vault';
-import { findVault, runStdio } from '@notes/mcp';
+import { findWorkspace, runStdio } from '@notes/mcp';
 import { CALLS, type Bridge, type Call, type Reply } from './bridge';
 import { handleApp, handleVault, registerSchemes } from './protocols';
+import { smokeTest } from './smoke';
 import { Updater } from './updates';
 
-// --smoke: start on a throwaway vault, check the app end to end, print SMOKE OK and exit.
+export const PRODUCT = 'Thoughtwell';
+
+// --smoke: start on a throwaway workspace, check the app end to end, print SMOKE OK and exit.
 const SMOKE = process.argv.includes('--smoke');
-// --mcp: no window; serve the vault to an AI agent over MCP on stdin/stdout (see packages/mcp).
+// --mcp: no window; serve the workspace to an AI agent over MCP on stdin/stdout (see packages/mcp).
 const MCP = process.argv.includes('--mcp');
 const DEV_URL = process.env.THOUGHTWELL_DEV_URL;
+const WINDOWS = process.platform === 'win32';
 const here = dirname(fileURLToPath(import.meta.url));
 
 // AppImages cannot ship the SUID helper Chromium's sandbox wants.
@@ -28,7 +34,10 @@ const resources = process.env.THOUGHTWELL_RESOURCES ?? process.resourcesPath;
 const settingsFile = () => join(app.getPath('userData'), 'settings.json');
 
 interface Settings {
-  vaultPath?: string;
+  /** The workspace folder. (Older notes-app versions used vaultPath for a different kind of folder; it is ignored.) */
+  workspacePath?: string;
+  /** Your name in workflow activity. */
+  userName?: string;
   /** Check for updates when the app opens (default on). */
   autoUpdate?: boolean;
 }
@@ -46,47 +55,67 @@ function saveSettings(s: Settings): void {
   writeFileSync(settingsFile(), JSON.stringify(s, null, 2));
 }
 
+function userName(): string {
+  const saved = loadSettings().userName?.trim();
+  if (saved) return saved;
+  try {
+    return userInfo().username;
+  } catch {
+    return 'me';
+  }
+}
+
+// Linux: the AppImage replaces itself. Windows: an installed copy downloads the new installer.
 const updater = new Updater({
   version: app.getVersion(),
-  appImage: process.env.APPIMAGE,
+  target: process.env.APPIMAGE ?? (WINDOWS && app.isPackaged ? join(app.getPath('userData'), 'updates') : undefined),
+  platform: process.platform,
   arch: process.arch,
   auto: () => loadSettings().autoUpdate !== false,
   onStatus: (s) => win?.webContents.send('tw:update', s),
 });
 
+/** Windows: run the downloaded installer silently, once. With relaunch, it starts the app again afterwards. */
+let installerStarted = false;
+function runInstaller(relaunch: boolean): void {
+  if (installerStarted || !updater.installer || !existsSync(updater.installer)) return;
+  installerStarted = true;
+  spawn(updater.installer, ['/S', ...(relaunch ? ['--force-run'] : [])], { detached: true, stdio: 'ignore' }).unref();
+}
+
 let service: VaultService | null = null;
 let win: BrowserWindow | null = null;
 let unwatch: (() => void) | null = null;
 
-/** A folder is fine for a vault if it is empty, missing, or already looks like one. */
+/** A folder is fine for a workspace if it is empty, missing, or already looks like one. */
 function looksUsable(dir: string): boolean {
   if (!existsSync(dir)) return true;
   const names = readdirSync(dir).filter((n) => !n.startsWith('.'));
-  return names.length === 0 || (names.includes(AREA_DIR.me) && names.includes(AREA_DIR.brain));
+  return names.length === 0 || (names.includes(DIRS.workflows) && names.includes(DIRS.templates));
 }
 
-async function askForVault(parent: BrowserWindow | null, firstRun: boolean): Promise<string | null> {
-  const suggested = join(homedir(), 'Thoughtwell');
+async function askForWorkspace(parent: BrowserWindow | null, firstRun: boolean): Promise<string | null> {
+  const suggested = join(homedir(), 'Workflows');
   if (firstRun) {
     const r = await dialog.showMessageBox({
       type: 'question',
       buttons: [`Use ${suggested}`, 'Choose another folder…', 'Quit'],
       defaultId: 0,
       cancelId: 2,
-      message: 'Where should Thoughtwell keep your notes?',
+      message: `Where should ${PRODUCT} keep your workflows?`,
       detail:
-        'Your notes are ordinary Markdown files in a folder on this computer. Thoughtwell adds Me/ for your notes and Brain/ for your AI agents. ' +
-        'You can point agents, backup tools or sync tools at the same folder.',
+        'Your workflows, templates, SOPs and org chart are ordinary Markdown files in a folder on this computer. ' +
+        'You can back it up, sync it, or point AI agents at it.',
     });
     if (r.response === 2) return null;
     if (r.response === 0) {
       if (looksUsable(suggested)) return suggested;
-      await dialog.showMessageBox({ type: 'info', message: `${suggested} already has other files in it.`, detail: 'Choose an empty folder or an existing Thoughtwell vault.' });
+      await dialog.showMessageBox({ type: 'info', message: `${suggested} already has other files in it.`, detail: `Choose an empty folder or an existing ${PRODUCT} workspace.` });
     }
   }
   for (;;) {
     const opts: Electron.OpenDialogOptions = {
-      title: 'Choose a vault folder',
+      title: 'Choose a workspace folder',
       buttonLabel: 'Use this folder',
       defaultPath: homedir(),
       properties: ['openDirectory', 'createDirectory'],
@@ -101,28 +130,57 @@ async function askForVault(parent: BrowserWindow | null, firstRun: boolean): Pro
       defaultId: 0,
       cancelId: 0,
       message: 'That folder already has other files in it.',
-      detail: 'Thoughtwell will add Me/, Brain/ and AGENTS.md next to them, and show everything else in it too. It never deletes or changes your existing files.',
+      detail: `${PRODUCT} will add Workflows/, Templates/, SOPs/, Org/ and AGENTS.md next to them. It never deletes or changes your existing files.`,
     });
     if (r.response === 1) return dir;
   }
 }
 
-async function openVault(dir: string): Promise<void> {
+async function openWorkspace(dir: string): Promise<void> {
   unwatch?.();
   await service?.close();
   service = await VaultService.open(dir, { watch: true });
   unwatch = service.onChange((e) => win?.webContents.send('tw:changed', e.paths));
 }
 
-function vault(): VaultService {
-  if (!service) throw new VaultError('not_found', 'No vault is open');
+function ws(): VaultService {
+  if (!service) throw new VaultError('not_found', 'No workspace is open');
   return service;
+}
+
+const me = () => ({ by: userName() });
+
+/** Saves a Markdown document as a PDF, rendered in a hidden window with scripts off. */
+async function exportPdf(path: string): Promise<string | null> {
+  const { content } = await ws().vault.read(path);
+  const dir = posixDirname(path);
+  const base = 'vault://f/' + (dir ? dir.split('/').map(encodeURIComponent).join('/') + '/' : '');
+  const page = markdownToHtmlPage(content, { title: noteName(path), baseHref: base, footer: `${path} · exported ${new Date().toLocaleString()}` });
+  const opts: Electron.SaveDialogOptions = {
+    title: 'Export as PDF',
+    defaultPath: join(app.getPath('documents'), `${noteName(path)}.pdf`),
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  };
+  const target = SMOKE ? join(app.getPath('userData'), 'export.pdf') : (win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)).filePath;
+  if (!target) return null;
+  const pdfWin = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false, contextIsolation: true } });
+  try {
+    await pdfWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(page));
+    const pdf = await pdfWin.webContents.printToPDF({ printBackground: true, margins: { marginType: 'default' } });
+    await writeFile(target, pdf);
+  } finally {
+    pdfWin.destroy();
+  }
+  return target;
 }
 
 // ---------------------------------------------------------------- calls from the web app
 
 const handlers: { [K in Call]: (...args: Parameters<Bridge[K]>) => ReturnType<Bridge[K]> | Awaited<ReturnType<Bridge[K]>> } = {
-  info: () => ({ root: vault().root, version: app.getVersion(), appData: app.getPath('userData'), mcpCommand: mcpCommand() }),
+  info: () => ({ root: ws().root, version: app.getVersion(), appData: app.getPath('userData'), mcpCommand: mcpCommand(), userName: userName(), platform: process.platform }),
+  async setUserName(name) {
+    saveSettings({ ...loadSettings(), userName: name.trim() || undefined });
+  },
   updateStatus: () => updater.status(),
   checkForUpdates: () => updater.check(),
   setUpdateOptions({ auto }) {
@@ -131,72 +189,117 @@ const handlers: { [K in Call]: (...args: Parameters<Bridge[K]>) => ReturnType<Br
     return updater.status();
   },
   async restartToUpdate() {
-    if (updater.status().state !== 'ready' || !process.env.APPIMAGE) throw new VaultError('invalid', 'No update is waiting');
+    if (updater.status().state !== 'ready') throw new VaultError('invalid', 'No update is waiting');
+    if (WINDOWS) {
+      // The installer closes this copy, installs over it and starts the new one.
+      runInstaller(true);
+      app.quit();
+      return;
+    }
+    if (!process.env.APPIMAGE) throw new VaultError('invalid', 'No update is waiting');
     // The new AppImage is already at $APPIMAGE; start it with the same arguments and quit this one.
     app.relaunch({ execPath: process.env.APPIMAGE, args: process.argv.slice(1) });
     app.quit();
   },
-  list: () => vault().vault.list(),
-  read: (path) => vault().vault.read(path),
+
+  workflows: () => ws().workspace.workflows(),
+  workflow: (dir) => ws().workspace.workflow(dir),
+  async startWorkflow(templateDir, input) {
+    const dir = await ws().workspace.start(templateDir, input, me());
+    await ws().touched(dir);
+    return dir;
+  },
+  async updateTask(dir, taskId, patch) {
+    const w = await ws().workspace.updateTask(dir, taskId, patch, me());
+    await ws().touched(`${dir}/workflow.md`);
+    return w;
+  },
+  async updateWorkflow(dir, patch) {
+    const w = await ws().workspace.updateWorkflow(dir, patch, me());
+    await ws().touched(`${dir}/workflow.md`);
+    return w;
+  },
+  async addComment(dir, text) {
+    const w = await ws().workspace.comment(dir, text, me());
+    await ws().touched(`${dir}/workflow.md`);
+    return w;
+  },
+  templates: () => ws().workspace.templates(),
+  async createTemplate(name) {
+    const dir = await ws().workspace.createTemplate(name);
+    await ws().touched(dir);
+    return dir;
+  },
+  async saveTemplate(dir, template) {
+    await ws().workspace.saveTemplate(dir, template);
+    await ws().touched(`${dir}/template.md`);
+  },
+  org: () => ws().workspace.org(),
+  async saveOrg(org) {
+    await ws().workspace.saveOrg(org);
+    await ws().touched(ORG_FILE);
+  },
+
+  list: () => ws().vault.list(),
+  read: (path) => ws().vault.read(path),
   async write(path, content, expectedVersion) {
-    const r = await vault().vault.write(path, content, { expectedVersion });
-    await vault().touched(path);
+    const r = await ws().vault.write(path, content, { expectedVersion });
+    await ws().touched(path);
     return r;
   },
   async createNote(dir, title, body) {
-    const p = await vault().vault.createNote(dir, title, body);
-    await vault().touched(p);
+    const p = await ws().vault.createNote(dir, title, body);
+    await ws().touched(p);
     return p;
   },
-  createFolder: (dir, name) => vault().vault.createFolder(dir, name),
+  createFolder: (dir, name) => ws().vault.createFolder(dir, name),
   async move(from, to) {
-    const p = await vault().vault.move(from, to);
-    vault().index.removeUnder(from);
-    await vault().touched(p);
+    const p = await ws().vault.move(from, to);
+    ws().index.removeUnder(from);
+    await ws().touched(p);
     return p;
   },
   async trash(path) {
-    const abs = vault().vault.checkDeletable(path);
+    const abs = ws().vault.checkDeletable(path);
     await shell.trashItem(abs);
-    vault().index.removeUnder(path);
+    ws().index.removeUnder(path);
   },
   async saveAttachment(notePath, fileName, bytes) {
-    const r = await vault().vault.saveAttachment(notePath, fileName, bytes);
-    await vault().touched(r.path);
+    const r = await ws().vault.saveAttachment(notePath, fileName, bytes);
+    await ws().touched(r.path);
     return r;
   },
   async importPaths(absPaths, destDir) {
-    const out = await vault().vault.importPaths(absPaths, destDir);
-    await vault().touched(...out);
+    const out = await ws().vault.importPaths(absPaths, destDir);
+    await ws().touched(...out);
     return out;
   },
   async pickAndImport(destDir) {
-    const opts: Electron.OpenDialogOptions = { title: 'Add files to your Brain inbox', buttonLabel: 'Add', properties: ['openFile', 'multiSelections'] };
+    const opts: Electron.OpenDialogOptions = { title: 'Add files', buttonLabel: 'Add', properties: ['openFile', 'multiSelections'] };
     const picked = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
     if (picked.canceled) return [];
-    return handlers.importPaths(picked.filePaths, destDir ?? BRAIN_DIRS.inbox);
+    return handlers.importPaths(picked.filePaths, destDir);
   },
-  search: (q, area) => vault().index.search(q, { area, limit: 50 }),
-  related: (input, area) => vault().index.related(input, { area: area ?? 'brain', limit: 12 }),
-  backlinks: (path) => vault().index.backlinks(path),
-  resolveLink: (target, from) => vault().index.resolveLink(target, from),
-  tags: (area) => vault().index.tags(area),
+  exportPdf: (path) => exportPdf(path),
+  search: (q, section) => ws().index.search(q, { section, limit: 50 }),
+  backlinks: (path) => ws().index.backlinks(path),
+  resolveLink: (target, from) => ws().index.resolveLink(target, from),
   async reveal(path) {
-    shell.showItemInFolder(vault().vault.resolve(path));
+    shell.showItemInFolder(ws().vault.resolve(path));
   },
   async openWithDefaultApp(path) {
-    const err = await shell.openPath(vault().vault.resolve(path));
+    const err = await shell.openPath(ws().vault.resolve(path));
     if (err) throw new VaultError('invalid', err);
   },
   async openUrl(url) {
     if (!/^(https?|mailto):/i.test(url)) throw new VaultError('invalid', 'Only web and mail links open outside the app');
     await shell.openExternal(url);
   },
-  async chooseVault() {
-    const dir = await askForVault(win, false);
+  async chooseWorkspace() {
+    const dir = await askForWorkspace(win, false);
     if (!dir) return;
-    await openVault(dir);
-    saveSettings({ ...loadSettings(), vaultPath: dir });
+    await openWorkspace(dir);
+    saveSettings({ ...loadSettings(), workspacePath: dir });
     win?.webContents.reload();
   },
   async copyText(text) {
@@ -234,7 +337,7 @@ function createWindow(show: boolean): BrowserWindow {
     minHeight: 600,
     show,
     backgroundColor: '#0f1115',
-    title: 'Thoughtwell',
+    title: PRODUCT,
     icon: join(here, 'icon.png'),
     webPreferences: {
       preload: join(here, 'preload.cjs'),
@@ -277,13 +380,12 @@ function buildMenu(): void {
     {
       label: 'File',
       submenu: [
-        { label: 'New note', accelerator: 'CmdOrCtrl+N', click: send('new-note') },
-        { label: 'Add files to Brain inbox…', accelerator: 'CmdOrCtrl+Shift+I', click: send('import') },
+        { label: 'Start a workflow…', accelerator: 'CmdOrCtrl+N', click: send('new-workflow') },
         { label: 'Search', accelerator: 'CmdOrCtrl+K', click: send('search') },
         { type: 'separator' },
-        { label: 'Open another vault folder…', click: () => void handlers.chooseVault() },
-        { label: 'Show vault in file manager', click: () => service && void shell.openPath(service.root) },
-        { label: 'Copy vault path (for your AI agents)', click: () => service && clipboard.writeText(service.root) },
+        { label: 'Open another workspace folder…', click: () => void handlers.chooseWorkspace() },
+        { label: 'Show workspace in file manager', click: () => service && void shell.openPath(service.root) },
+        { label: 'Copy workspace path (for your AI agents)', click: () => service && clipboard.writeText(service.root) },
         { type: 'separator' },
         { label: 'Check for updates…', click: send('check-updates') },
         { type: 'separator' },
@@ -299,114 +401,25 @@ function buildMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-// ---------------------------------------------------------------- smoke test
-
-async function smokeTest(w: BrowserWindow): Promise<void> {
-  const run = <T>(js: string) => w.webContents.executeJavaScript(js, true) as Promise<T>;
-  // Wait for the web app to render.
-  for (let i = 0; i < 100; i++) {
-    if (await run<boolean>(`Boolean(document.querySelector('[data-app-ready]'))`)) break;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  const result = await run<string>(`(async () => {
-    const tw = window.thoughtwell;
-    if (!tw) return 'no bridge in the window';
-    if (!document.querySelector('[data-app-ready]')) return 'the app did not render';
-    const paths = (await tw.list()).map((e) => e.path);
-    for (const p of ['AGENTS.md', 'Me/Welcome.md', 'Brain/Inbox']) if (!paths.includes(p)) return 'missing ' + p;
-    const note = await tw.createNote('Me', 'Smoke idea', '# Smoke idea\\n\\nzebra crossing\\n');
-    const r = await tw.read(note);
-    await tw.write(note, r.content + 'more\\n', r.version);
-    try { await tw.write(note, 'stale', r.version); return 'a stale write was not refused'; } catch (e) { if (!e.message.startsWith('[conflict]')) return 'wrong error: ' + e.message; }
-    try { await tw.read('../outside.md'); return 'read outside the vault'; } catch (e) { if (!e.message.startsWith('[outside]')) return 'wrong error: ' + e.message; }
-    const hits = await tw.search('zebra');
-    if (hits[0]?.path !== note) return 'search did not find the new note';
-    const img = await fetch('vault://f/AGENTS.md');
-    if (!img.ok) return 'vault:// returned ' + img.status;
-    const part = await fetch('vault://f/AGENTS.md', { headers: { Range: 'bytes=0-9' } });
-    if (part.status !== 206 || (await part.text()).length !== 10) return 'range requests do not work';
-    return 'ok';
-  })()`);
-  if (result !== 'ok') throw new Error(result);
-  await uiChecks(w);
-}
-
-/** Drives the real UI: open notes, type, autosave, agent-note properties, wikilinks, backlinks, search. */
-async function uiChecks(w: BrowserWindow): Promise<void> {
-  await vault().vault.write(
-    'Brain/Summaries/Building a second brain.md',
-    '---\ntitle: Building a second brain\ntype: summary\nsource: Brain/Sources/second-brain.pdf\ntags: [pkm, ai-agents]\nsummary: Capture, organize, distill, express.\nauthor: claude\n---\n\n# Building a second brain\n\nCapture what resonates. Related: [[Smoke idea]].\n\n```mermaid\nflowchart LR\n  Capture --> Organize\n```\n',
-  );
-  await vault().vault.write('Brain/Inbox/meeting recording.mp4', 'not really a video');
-  await vault().touched('Brain/Summaries/Building a second brain.md', 'Brain/Inbox/meeting recording.mp4');
-  const result = (await w.webContents.executeJavaScript(
-    `(async () => {
-      const $ = (s) => document.querySelector(s);
-      const wait = async (what, fn, ms = 5000) => {
-        for (let t = 0; t < ms; t += 50) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 50)); }
-        throw new Error('timed out waiting for ' + what);
-      };
-      const text = () => document.body.innerText;
-      try {
-        location.hash = '';
-        await wait('home', () => text().includes('Your notes'));
-        (await wait('note in tree', () => $('[title="Me/Smoke idea.md"]'))).click();
-        const pm = await wait('editor', () => $('.ProseMirror[contenteditable="true"]'));
-        await wait('note text', () => pm.innerText.includes('zebra crossing'));
-        if ($('.title-input').value !== 'Smoke idea') return 'title is ' + $('.title-input').value;
-        pm.focus();
-        const sel = getSelection(); sel.selectAllChildren(pm); sel.collapseToEnd();
-        document.execCommand('insertText', false, ' typed in the app');
-        let disk = '';
-        for (let t = 0; t < 4000 && !disk.includes('typed in the app'); t += 100) {
-          await new Promise((r) => setTimeout(r, 100));
-          disk = (await window.thoughtwell.read('Me/Smoke idea.md')).content;
-        }
-        if (!disk.includes('typed in the app')) return 'typing was not saved: ' + JSON.stringify(disk);
-        await wait('saved label', () => text().includes('Saved'));
-        await wait('backlink in side panel', () => $('.right') && $('.right').innerText.includes('Building a second brain'));
-
-        $('[aria-label^="Brain"]').click();
-        await wait('brain home', () => text().includes('1 item waiting'));
-        (await wait('summary in tree', () => $('[title="Brain/Summaries/Building a second brain.md"]'))).click();
-        await wait('read-only agent note', () => $('.ProseMirror[contenteditable="false"]'));
-        await wait('properties', () => $('.props') && $('.props').innerText.includes('#pkm') && $('.props').innerText.includes('by claude'));
-        if (!$('.embed')) return 'the mermaid diagram block did not render';
-        const link = await wait('wikilink', () => $('.wikilink'));
-        link.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
-        await wait('wikilink opened the note', () => $('.title-input') && $('.title-input').value === 'Smoke idea');
-
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
-        const input = await wait('search box', () => $('.search-dialog input'));
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'resonates');
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        await wait('search result', () => $('.results') && $('.results').innerText.includes('Building a second brain'));
-        return 'ok';
-      } catch (e) { return 'ui: ' + e.message; }
-    })()`,
-    true,
-  )) as string;
-  if (result !== 'ok') throw new Error(result);
-}
-
 // ---------------------------------------------------------------- start
 
 /**
- * How an agent starts this app as its MCP server: the AppImage itself, or Electron with this app in
- * development. Agents often start servers without a display, and Chromium picks its display platform
- * before any app code runs, so the headless switch has to be on the command line.
+ * How an agent starts this app as its MCP server: the AppImage or installed app itself, or Electron
+ * with this app in development. On Linux, agents often start servers without a display, and Chromium
+ * picks its display platform before any app code runs, so the headless switch has to be on the command line.
  */
-export const MCP_ARGS = ['--mcp', '--ozone-platform=headless'];
+export const MCP_ARGS = WINDOWS ? ['--mcp'] : ['--mcp', '--ozone-platform=headless'];
 function mcpCommand(): string[] {
   if (process.env.APPIMAGE) return [process.env.APPIMAGE, ...MCP_ARGS];
+  if (app.isPackaged) return [process.execPath, ...MCP_ARGS];
   return [process.execPath, app.getAppPath(), ...MCP_ARGS];
 }
 
-/** --mcp: serve the vault the app last opened (or --vault) to one agent, then exit when it disconnects. */
+/** --mcp: serve the workspace the app last opened (or --workspace) to one agent, then exit when it disconnects. */
 async function runMcpMode(): Promise<void> {
-  const dir = findVault(process.argv, app.getPath('userData'));
+  const dir = findWorkspace(process.argv, app.getPath('userData'));
   if (!dir || !existsSync(dir)) {
-    console.error('Thoughtwell: no vault found. Open Thoughtwell once to choose one, or pass --vault <folder>.');
+    console.error(`${PRODUCT}: no workspace found. Open ${PRODUCT} once to choose one, or pass --workspace <folder>.`);
     app.exit(2);
     return;
   }
@@ -431,6 +444,10 @@ async function main(): Promise<void> {
   app.on('before-quit', () => {
     void service?.close();
   });
+  // Windows: a downloaded update installs as the app closes, so the next start runs it.
+  app.on('will-quit', () => {
+    if (WINDOWS && !SMOKE) runInstaller(false);
+  });
 
   await app.whenReady();
   buildMenu();
@@ -438,32 +455,32 @@ async function main(): Promise<void> {
   if (!DEV_URL) handleApp(join(resources, 'web'));
   handleVault(() => service?.vault ?? null);
 
-  let dir: string | null | undefined = SMOKE ? join(app.getPath('userData'), 'vault') : loadSettings().vaultPath;
+  let dir: string | null | undefined = SMOKE ? join(app.getPath('userData'), 'workspace') : loadSettings().workspacePath;
   if (dir && !existsSync(dir) && !SMOKE) {
-    await dialog.showMessageBox({ type: 'warning', message: 'Your vault folder is missing', detail: `${dir} could not be found. It may be on a drive that is not connected. Choose where your vault is.` });
+    await dialog.showMessageBox({ type: 'warning', message: 'Your workspace folder is missing', detail: `${dir} could not be found. It may be on a drive that is not connected. Choose where your workspace is.` });
     dir = null;
   }
   if (!dir) {
-    dir = await askForVault(null, true);
+    dir = await askForWorkspace(null, true);
     if (!dir) {
       app.quit();
       return;
     }
-    saveSettings({ ...loadSettings(), vaultPath: dir });
+    saveSettings({ ...loadSettings(), workspacePath: dir });
   }
-  await openVault(dir);
+  await openWorkspace(dir);
 
   win = createWindow(!SMOKE);
   try {
     await loadApp(win);
   } catch (err) {
-    if (!SMOKE) dialog.showErrorBox('Thoughtwell could not start', (err as Error).message);
+    if (!SMOKE) dialog.showErrorBox(`${PRODUCT} could not start`, (err as Error).message);
     throw err;
   }
 
   if (SMOKE) {
     try {
-      await smokeTest(win);
+      await smokeTest(win, ws(), { exportPdf });
       console.log('SMOKE OK');
       await service?.close();
       app.exit(0);
@@ -475,7 +492,7 @@ async function main(): Promise<void> {
   }
 
   // Look for a newer release once the window is up. Builds that aren't releases (0.0.0) only check when asked.
-  if (process.env.APPIMAGE && app.getVersion() !== '0.0.0' && loadSettings().autoUpdate !== false) {
+  if (updater.status().state !== 'unsupported' && app.getVersion() !== '0.0.0' && loadSettings().autoUpdate !== false) {
     setTimeout(() => void updater.check(), 5000);
   }
 }

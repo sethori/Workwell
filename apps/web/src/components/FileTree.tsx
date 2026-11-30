@@ -1,5 +1,5 @@
 import { useMemo, useState, type DragEvent } from 'react';
-import { AREA_DIR, BRAIN_DIRS, BRAIN_LOG, dirname, joinPath, noteName, safeFileName, type Area, type Entry } from '@notes/shared';
+import { dirname, joinPath, noteName, safeFileName, type Entry } from '@notes/shared';
 import { errorText, tw } from '../lib/vault';
 import { keep, remember } from '../lib/theme';
 import { Icon, type IconName } from './Icon';
@@ -28,46 +28,40 @@ function buildTree(entries: Entry[], rootDir: string): TreeNode[] {
   return top;
 }
 
-const ICON: Partial<Record<Entry['kind'], IconName>> = { dir: 'folder', note: 'note', image: 'image', sketch: 'sketch', text: 'text' };
+const ICON: Partial<Record<Entry['kind'], IconName>> = { dir: 'folder', note: 'note', image: 'image', sketch: 'sketch', text: 'text', pdf: 'pdf' };
 
-/** Brain folders in the order an agent's work flows through them. */
-const BRAIN_ORDER: string[] = [BRAIN_DIRS.inbox, BRAIN_DIRS.summaries, BRAIN_DIRS.topics, BRAIN_DIRS.sources, BRAIN_LOG];
-
-/** Internal drags carry a vault path; drops from the desktop carry files. */
+/** Internal drags carry a workspace path; drops from the desktop carry files. */
 const DRAG_TYPE = 'application/x-thoughtwell-path';
 
 type Ask = { kind: 'note' | 'folder'; dir: string } | { kind: 'rename'; entry: Entry };
 
-export function Sidebar({
-  area,
+/** A folder's files as a tree: open, create, rename, drag to move, drop files in, move to trash. */
+export function FileTree({
+  root,
+  title,
+  newLabel,
   entries,
   selected,
   onOpen,
   onMoved,
-  onSearch,
   notify,
 }: {
-  area: Area;
+  root: string;
+  title: string;
+  newLabel: string;
   entries: Entry[];
   selected: string | null;
   onOpen: (path: string) => void;
   /** A file or folder was renamed or moved (old path, new path). */
   onMoved: (from: string, to: string) => void;
-  onSearch: () => void;
   notify: (msg: string) => void;
 }) {
-  const root = AREA_DIR[area];
-  const [open, setOpen] = useState<Record<string, boolean>>(() => remember('openFolders', { [BRAIN_DIRS.inbox]: true, [BRAIN_DIRS.summaries]: true, [BRAIN_DIRS.topics]: true }));
+  const [open, setOpen] = useState<Record<string, boolean>>(() => remember('openFolders', {}));
   const [menu, setMenu] = useState<{ x: number; y: number; items: (MenuItem | 'sep')[] } | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
 
-  const tree = useMemo(() => {
-    const t = buildTree(entries, root);
-    if (area === 'brain') t.sort((a, b) => rank(a.entry.path) - rank(b.entry.path));
-    return t;
-  }, [entries, root, area]);
-  const inbox = useMemo(() => entries.filter((e) => dirname(e.path) === BRAIN_DIRS.inbox).length, [entries]);
+  const tree = useMemo(() => buildTree(entries, root), [entries, root]);
 
   const toggle = (path: string, value?: boolean) =>
     setOpen((o) => {
@@ -76,8 +70,8 @@ export function Sidebar({
       return next;
     });
 
-  const newNote = async (dir: string, title: string) => {
-    const p = await tw.createNote(dir, title, `# ${title}\n\n`);
+  const newNote = async (dir: string, name: string) => {
+    const p = await tw.createNote(dir, name, `# ${name}\n\n`);
     toggle(dir, true);
     onOpen(p);
   };
@@ -122,7 +116,7 @@ export function Sidebar({
   const contextFor = (entry: Entry | null, x: number, y: number) => {
     const dir = entry ? (entry.kind === 'dir' ? entry.path : dirname(entry.path)) : root;
     const items: (MenuItem | 'sep')[] = [
-      { label: 'New note here', onSelect: () => setAsk({ kind: 'note', dir }) },
+      { label: `${newLabel} here`, onSelect: () => setAsk({ kind: 'note', dir }) },
       { label: 'New folder here', onSelect: () => setAsk({ kind: 'folder', dir }) },
       { label: 'Add files here…', onSelect: () => void tw.pickAndImport(dir).then((a) => a.length && notify(`Added ${a.length} to ${dir}`)) },
     ];
@@ -147,7 +141,6 @@ export function Sidebar({
     const e = node.entry;
     const isDir = e.kind === 'dir';
     const label = e.kind === 'note' ? noteName(e.path) : e.name;
-    const count = isDir && e.path === BRAIN_DIRS.inbox ? inbox : 0;
     return (
       <div key={e.path}>
         <button
@@ -170,7 +163,6 @@ export function Sidebar({
           {isDir && <span className={`caret ${open[e.path] ? 'open' : ''}`} aria-hidden="true" />}
           <Icon name={ICON[e.kind] ?? 'note'} small />
           <span className="label">{label}</span>
-          {count > 0 && <span className="meta count">{count}</span>}
         </button>
         {isDir && open[e.path] && node.children.map((c) => row(c, depth + 1))}
       </div>
@@ -178,41 +170,30 @@ export function Sidebar({
   };
 
   return (
-    <section className="lib" aria-label={area === 'me' ? 'Your notes' : 'Brain'}>
+    <section className="lib" aria-label={title}>
       <div className="lhd">
-        <span>{area === 'me' ? 'Me' : 'Brain'}</span>
+        <span>{title}</span>
         <span className="lhd-actions">
-          {area === 'brain' && (
-            <button type="button" className="ib" title="Add files to the Brain inbox" aria-label="Add files to the Brain inbox" onClick={() => void tw.pickAndImport(BRAIN_DIRS.inbox).then((a) => a.length && notify(`Added ${a.length} to the inbox`))}>
-              <Icon name="upload" />
-            </button>
-          )}
-          <button type="button" className="ib" title="New note" aria-label="New note" onClick={() => setAsk({ kind: 'note', dir: area === 'brain' ? BRAIN_DIRS.topics : root })}>
+          <button type="button" className="ib" title={newLabel} aria-label={newLabel} onClick={() => setAsk({ kind: 'note', dir: root })}>
             <Icon name="plus" />
           </button>
         </span>
       </div>
-      <button type="button" className="search" onClick={onSearch}>
-        <Icon name="search" small />
-        <span>Search everything</span>
-        <kbd>Ctrl K</kbd>
-      </button>
       <div
         className={`lbody ${dropTarget === root ? 'drop' : ''}`}
-        {...dropProps(area === 'brain' ? BRAIN_DIRS.inbox : root)}
+        {...dropProps(root)}
         onContextMenu={(ev) => {
           if (ev.target !== ev.currentTarget) return;
           ev.preventDefault();
           contextFor(null, ev.clientX, ev.clientY);
         }}
       >
-        {area === 'brain' && <div className="hint drop-hint">Drop files here to add them to the inbox. Your agents pick them up from there.</div>}
         {tree.map((n) => row(n, 0))}
-        {tree.length === 0 && <div className="empty">No notes yet. Use + to write one.</div>}
+        {tree.length === 0 && <div className="empty">Nothing here yet. Use + to write one.</div>}
       </div>
 
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
-      {ask?.kind === 'note' && <PromptDialog title="New note" label="Name" sub={`In ${ask.dir}`} confirm="Create" onClose={() => setAsk(null)} onSubmit={(t) => newNote(ask.dir, t)} />}
+      {ask?.kind === 'note' && <PromptDialog title={newLabel} label="Name" sub={`In ${ask.dir}`} confirm="Create" onClose={() => setAsk(null)} onSubmit={(t) => newNote(ask.dir, t)} />}
       {ask?.kind === 'folder' && (
         <PromptDialog
           title="New folder"
@@ -243,9 +224,4 @@ export function Sidebar({
       )}
     </section>
   );
-}
-
-function rank(path: string): number {
-  const i = BRAIN_ORDER.indexOf(path);
-  return i < 0 ? BRAIN_ORDER.length : i;
 }

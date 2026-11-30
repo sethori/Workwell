@@ -1,12 +1,12 @@
-// Command-line entry: node/tsx src/cli.ts [--vault <folder>]
-import { findVault, runStdio } from './stdio.js';
+// Command-line entry: node/tsx src/cli.ts [--workspace <folder>]
+import { findWorkspace, runStdio } from './stdio.js';
 
-const vault = findVault(process.argv.slice(2));
-if (!vault) {
-  console.error('No vault found. Pass --vault <folder>, set THOUGHTWELL_VAULT, or open a vault in the Thoughtwell app once.');
+const workspace = findWorkspace(process.argv.slice(2));
+if (!workspace) {
+  console.error('No workspace found. Pass --workspace <folder>, set THOUGHTWELL_WORKSPACE, or open a workspace in the Thoughtwell app once.');
   process.exit(2);
 }
-runStdio(vault).then(
+runStdio(workspace).then(
   () => process.exit(0),
   (err) => {
     console.error(err);

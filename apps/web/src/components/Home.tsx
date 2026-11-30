@@ -1,118 +1,163 @@
-import { useMemo } from 'react';
-import { AGENTS_FILE, AREA_DIR, BRAIN_DIRS, BRAIN_LOG, dirname, noteName, type Area, type Entry } from '@notes/shared';
-import { tw, type VaultInfo } from '../lib/vault';
+import { useMemo, useState } from 'react';
+import { addDays, isoDate, isOverdue, openTasks, peopleIn, type Task } from '@notes/shared';
+import { useData } from '../lib/data';
+import { keep, remember } from '../lib/theme';
+import { Due, Who } from './Assign';
 import { Icon } from './Icon';
 
-/** What a coding agent can be told, from a terminal opened in the vault folder. */
-const PROMPT = 'Read AGENTS.md, then process everything in Brain/Inbox.';
+interface OpenTask {
+  dir: string;
+  wid: string;
+  wtitle: string;
+  task: Task;
+}
 
-/** The start page for an area: recent notes, and for the Brain, the inbox and how to hand it to an agent. */
-export function Home({ area, entries, info, onOpen, notify }: { area: Area; entries: Entry[]; info: VaultInfo; onOpen: (p: string) => void; notify: (m: string) => void }) {
-  const root = AREA_DIR[area];
-  const recent = useMemo(
-    () =>
-      entries
-        .filter((e) => e.kind === 'note' && e.path.startsWith(root + '/') && e.path !== BRAIN_LOG)
-        .sort((a, b) => b.mtime - a.mtime)
-        .slice(0, 8),
-    [entries, root],
-  );
-  const inbox = entries.filter((e) => dirname(e.path) === BRAIN_DIRS.inbox);
-  const command = `cd "${info.root}" && claude "${PROMPT}"`;
-  const q = (a: string) => (/^[\w./:=@-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);
-  const [mcpCmd = '', ...mcpArgs] = info.mcpCommand;
-  const claudeAdd = `claude mcp add --scope user thoughtwell -- ${info.mcpCommand.map(q).join(' ')}`;
-  const mcpJson = JSON.stringify({ mcpServers: { thoughtwell: { command: mcpCmd, args: mcpArgs } } }, null, 2);
+/** Your work at a glance: open tasks across every active workflow, and how things stand. */
+export function Home() {
+  const { workflows, org, me, info, open, startWorkflow, templates } = useData();
+  const [scope, setScope] = useState<'mine' | 'all'>(() => remember('homeScope', 'all'));
+  const today = isoDate();
+  const weekEnd = addDays(today, 7);
+
+  const tasks = useMemo(() => {
+    const all: OpenTask[] = [];
+    for (const w of workflows) for (const t of openTasks(w.workflow)) all.push({ dir: w.dir, wid: w.workflow.id, wtitle: w.workflow.title, task: t });
+    return all.sort((a, b) => (a.task.due ?? '9999').localeCompare(b.task.due ?? '9999') || a.wid.localeCompare(b.wid));
+  }, [workflows]);
+
+  // Mine: assigned to me, or to a group I belong to with no one named.
+  const myGroups = useMemo(() => new Set(me ? org.groups.filter((g) => peopleIn(org, g.id).some((p) => p.id === me.id)).map((g) => g.id) : []), [org, me]);
+  const mine = tasks.filter((t) => me && (t.task.person === me.id || (!t.task.person && t.task.group && myGroups.has(t.task.group))));
+  const list = scope === 'mine' ? mine : tasks;
+
+  const active = workflows.filter((w) => w.workflow.status === 'active');
+  const overdue = tasks.filter((t) => isOverdue(t.task.due, today));
+  const thisWeek = tasks.filter((t) => t.task.due && t.task.due >= today && t.task.due <= weekEnd);
+  const monthStart = today.slice(0, 8) + '01';
+  const doneThisMonth = workflows.filter((w) => w.workflow.status === 'done' && (w.workflow.closed ?? '') >= monthStart);
+  const recent = [...workflows].sort((a, b) => (b.workflow.activity.at(-1)?.at ?? '').localeCompare(a.workflow.activity.at(-1)?.at ?? '')).slice(0, 6);
+
+  const setS = (s: 'mine' | 'all') => {
+    setScope(s);
+    keep('homeScope', s);
+  };
 
   return (
-    <div className="stage">
-      <div className="home">
-        {area === 'me' ? (
-          <>
-            <h2>Your notes</h2>
-            <p className="muted">Notes, thoughts and ideas. Your agents read these to learn what you care about, but never change them.</p>
-          </>
-        ) : (
-          <>
-            <h2>Brain</h2>
-            <p className="muted">Where your AI agents ingest, summarize and organize. Drop anything into the inbox, then hand it to an agent.</p>
-            <div className="card">
-              <div className="card-h">
-                <Icon name="upload" small />
-                Inbox: {inbox.length ? `${inbox.length} item${inbox.length === 1 ? '' : 's'} waiting` : 'empty'}
-              </div>
-              {inbox.slice(0, 6).map((e) => (
-                <button key={e.path} type="button" className="rel" onClick={() => onOpen(e.path)}>
-                  <span className="rel-t">{e.name}</span>
-                </button>
-              ))}
-              <div className="row">
-                <button type="button" className="btn" onClick={() => void tw.pickAndImport(BRAIN_DIRS.inbox).then((a) => a.length && notify(`Added ${a.length} to the inbox`))}>
-                  Add files…
-                </button>
-              </div>
-            </div>
-            <div className="card">
-              <div className="card-h">
-                <Icon name="sparkle" small />
-                Connect an agent (MCP)
-              </div>
-              <p className="muted">
-                Thoughtwell is also an MCP server. Agents get tools to search the vault, read what you care about, file inbox items and write summaries, and
-                they can only write in Brain/. Add it to Claude Code once:
-              </p>
-              <code className="path">{claudeAdd}</code>
-              <div className="row">
-                <button type="button" className="btn" onClick={() => void tw.copyText(claudeAdd).then(() => notify('Command copied'))}>
-                  Copy for Claude Code
-                </button>
-                <button type="button" className="btn" onClick={() => void tw.copyText(mcpJson).then(() => notify('MCP config copied'))}>
-                  Copy JSON for other agents
-                </button>
-              </div>
-              <p className="muted">Then ask it to use the process_inbox prompt, or just to process your Thoughtwell inbox. If you move the app, add it again.</p>
-            </div>
-            <div className="card">
-              <div className="card-h">
-                <Icon name="folder" small />
-                Or point an agent at the folder
-              </div>
-              <p className="muted">
-                Any agent that can read and write files works. The vault's <b>{AGENTS_FILE}</b> tells it the rules: never touch Me/, keep originals, write summaries with sources and tags, and log its work.
-              </p>
-              <code className="path">{command}</code>
-              <div className="row">
-                <button type="button" className="btn" onClick={() => void tw.copyText(command).then(() => notify('Command copied'))}>
-                  Copy command (Claude Code)
-                </button>
-                <button type="button" className="btn" onClick={() => void tw.copyText(info.root).then(() => notify('Vault path copied'))}>
-                  Copy vault path
-                </button>
-                <button type="button" className="btn" onClick={() => onOpen(AGENTS_FILE)}>
-                  Read {AGENTS_FILE}
-                </button>
-                <button type="button" className="btn" onClick={() => onOpen(BRAIN_LOG)}>
-                  Agent log
-                </button>
-              </div>
-            </div>
-          </>
-        )}
-        <h3>Recently changed</h3>
-        {recent.length ? (
-          recent.map((e) => (
-            <button key={e.path} type="button" className="rel" onClick={() => onOpen(e.path)}>
-              <span className="rel-t">
-                <Icon name="note" small />
-                {noteName(e.path)}
-                <span className="rel-path">{new Date(e.mtime).toLocaleString()}</span>
-              </span>
-            </button>
-          ))
-        ) : (
-          <p className="muted">Nothing here yet.</p>
-        )}
+    <>
+      <div className="topbar">
+        <Icon name="home" />
+        <h1 className="title-static">Home</h1>
+        <span className="push" />
+        <button type="button" className="btn pri" onClick={() => startWorkflow()}>
+          <Icon name="plus" small /> Start a workflow
+        </button>
       </div>
-    </div>
+      <div className="stage">
+        <div className="home wide-col">
+          <h2>Good {greeting()}, {info.userName}</h2>
+          <div className="stats">
+            <button type="button" className="stat" onClick={() => open({ view: 'workflows' })}>
+              <b>{active.length}</b>
+              <span>Active workflows</span>
+            </button>
+            <div className={`stat ${overdue.length ? 'bad' : ''}`}>
+              <b>{overdue.length}</b>
+              <span>Overdue tasks</span>
+            </div>
+            <div className="stat">
+              <b>{thisWeek.length}</b>
+              <span>Due in the next 7 days</span>
+            </div>
+            <div className="stat">
+              <b>{doneThisMonth.length}</b>
+              <span>Completed this month</span>
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="card-h">
+              Open tasks
+              <span className="push" />
+              <div className="segs inline" role="group" aria-label="Whose tasks">
+                <button type="button" className={`seg ${scope === 'all' ? 'on' : ''}`} onClick={() => setS('all')}>
+                  Everyone
+                </button>
+                <button type="button" className={`seg ${scope === 'mine' ? 'on' : ''}`} onClick={() => setS('mine')}>
+                  Mine
+                </button>
+              </div>
+            </div>
+            {scope === 'mine' && !me && (
+              <p className="hint flush">
+                To see your own tasks, add yourself to the org chart as “{info.userName}”, or change your name in Settings to match how you appear there.
+              </p>
+            )}
+            {list.length === 0 && <div className="empty">{tasks.length ? 'Nothing assigned to you right now.' : 'No open tasks. Start a workflow to get going.'}</div>}
+            <ul className="tasklist">
+              {list.slice(0, 40).map((t) => (
+                <li key={`${t.dir}:${t.task.id}`}>
+                  <button type="button" className="ot" onClick={() => open({ view: 'workflows', path: t.dir })}>
+                    <span className="ot-main">
+                      <span className="strong">{t.task.title}</span>
+                      <span className="muted small">
+                        {t.wid} · {t.wtitle}
+                      </span>
+                    </span>
+                    <Due due={t.task.due} today={today} />
+                    <Who org={org} a={t.task} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {recent.length > 0 && (
+            <div className="card">
+              <div className="card-h">Recently updated</div>
+              <ul className="tasklist">
+                {recent.map((w) => (
+                  <li key={w.dir}>
+                    <button type="button" className="ot" onClick={() => open({ view: 'workflows', path: w.dir })}>
+                      <span className="ot-main">
+                        <span className="strong">
+                          {w.workflow.id} · {w.workflow.title}
+                        </span>
+                        <span className="muted small">{w.workflow.activity.at(-1)?.text}</span>
+                      </span>
+                      <span className="faint small">{w.workflow.activity.at(-1)?.at.slice(0, 10)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {workflows.length === 0 && (
+            <div className="card">
+              <div className="card-h">Getting started</div>
+              <ol className="steps">
+                <li>
+                  Look at the example <button type="button" className="link-btn" onClick={() => open({ view: 'templates', path: templates[0]?.dir })}>{templates[0]?.template.name ?? 'template'}</button>: its stages, tasks and document templates. Change it to match how you work.
+                </li>
+                <li>
+                  Add your groups and people to the <button type="button" className="link-btn" onClick={() => open({ view: 'org' })}>org chart</button>, so tasks can be assigned.
+                </li>
+                <li>
+                  Write your procedures as <button type="button" className="link-btn" onClick={() => open({ view: 'sops' })}>SOPs</button> and link them from template tasks.
+                </li>
+                <li>
+                  <button type="button" className="link-btn" onClick={() => startWorkflow()}>Start a workflow</button>, then work through its tasks and documents.
+                </li>
+              </ol>
+            </div>
+          )}
+        </div>
+      </div>
+    </>
   );
+}
+
+function greeting(): string {
+  const h = new Date().getHours();
+  return h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening';
 }

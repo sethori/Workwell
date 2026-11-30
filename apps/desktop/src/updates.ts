@@ -1,17 +1,20 @@
-// Self-update for the AppImage. Every push to main publishes a GitHub release with the AppImage and
-// SHA256SUMS (.github/workflows/build.yml). This looks at the latest release, and if it is newer,
-// downloads its AppImage next to the running one, checks it against SHA256SUMS, and renames it over
-// the running file. The path stays the same, so desktop shortcuts and agents' MCP configs (which
-// point at the AppImage) keep working. The running copy is already mounted and keeps going; the
-// new version runs on the next start.
+// Self-update. Every push to main publishes a GitHub release with the AppImage, the Windows installer
+// and SHA256SUMS (.github/workflows/build.yml). This looks at the latest release, and if it is newer:
+//
+// - Linux: downloads its AppImage next to the running one, checks it against SHA256SUMS, and renames
+//   it over the running file. The path stays the same, so desktop shortcuts and agents' MCP configs
+//   (which point at the AppImage) keep working. The running copy is already mounted and keeps going;
+//   the new version runs on the next start.
+// - Windows: downloads and checks the installer. main.ts runs it silently when the app quits (or
+//   right away for "Restart now"); it replaces the installed app in place.
 //
 // No Electron imports, so it can be exercised under plain Node (THOUGHTWELL_UPDATE_API points it
 // at a stand-in for the GitHub API).
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { access, chmod, constants, rename, rm } from 'node:fs/promises';
+import { access, chmod, constants, mkdir, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { appImageName, checksumFor, isNewer, type UpdateStatus } from '@notes/shared';
+import { appImageName, checksumFor, installerName, isNewer, type UpdateStatus } from '@notes/shared';
 
 export const REPO = 'sethori/Thoughtwell';
 const API = process.env.THOUGHTWELL_UPDATE_API ?? `https://api.github.com/repos/${REPO}`;
@@ -33,8 +36,12 @@ interface Release {
 
 export interface UpdaterOptions {
   version: string;
-  /** The running AppImage ($APPIMAGE), or undefined when not running from one. */
-  appImage: string | undefined;
+  /**
+   * Linux: the running AppImage ($APPIMAGE). Windows: the folder to download installers into.
+   * Undefined when this copy can't update itself (development, or a Linux build not run as an AppImage).
+   */
+  target: string | undefined;
+  platform: string;
   arch: string;
   auto: () => boolean;
   onStatus: (s: UpdateStatus) => void;
@@ -43,9 +50,15 @@ export interface UpdaterOptions {
 export class Updater {
   private s: Omit<UpdateStatus, 'auto'>;
   private running: Promise<UpdateStatus> | null = null;
+  /** Windows: the verified installer waiting to be run. */
+  installer: string | null = null;
 
   constructor(private o: UpdaterOptions) {
-    this.s = { state: o.appImage ? 'idle' : 'unsupported', current: o.version };
+    this.s = { state: o.target ? 'idle' : 'unsupported', current: o.version };
+  }
+
+  private get windows(): boolean {
+    return this.o.platform === 'win32';
   }
 
   status(): UpdateStatus {
@@ -79,11 +92,11 @@ export class Updater {
         this.set({ ...keep, ...base, state: 'ready' }, true);
       } else if (!isNewer(latest, this.o.version)) {
         this.set({ ...base, state: 'current' }, true);
-      } else if (!this.o.appImage) {
-        this.set({ ...base, state: 'available', message: 'This copy is not running from an AppImage, so it cannot update itself.' }, true);
+      } else if (!this.o.target) {
+        this.set({ ...base, state: 'available', message: 'This copy cannot update itself. Download the new version from the release page.' }, true);
       } else {
         this.set({ ...base, state: 'downloading', progress: 0 }, true);
-        await this.install(rel, latest, this.o.appImage);
+        await this.install(rel, latest, this.o.target);
         this.set({ state: 'ready', progress: undefined });
       }
     } catch (err) {
@@ -122,18 +135,23 @@ export class Updater {
   }
 
   private async install(rel: Release, latest: string, target: string): Promise<void> {
-    const name = appImageName(latest, this.o.arch);
+    const name = this.windows ? installerName(latest, this.o.arch) : appImageName(latest, this.o.arch);
     const asset = rel.assets.find((a) => a.name === name);
     const sumsAsset = rel.assets.find((a) => a.name === 'SHA256SUMS');
     if (!asset) throw Object.assign(new Error(`Release ${latest} has no ${name}.`), { available: true });
     if (!sumsAsset) throw new Error(`Release ${latest} has no SHA256SUMS, so its download can't be checked.`);
 
+    // Windows: target is the download folder, and the installer goes in it under its own name.
+    if (this.windows) {
+      await mkdir(target, { recursive: true });
+      target = join(target, name);
+    }
     const dir = dirname(target);
     try {
       await access(dir, constants.W_OK);
-      await access(target, constants.W_OK);
+      if (!this.windows) await access(target, constants.W_OK);
     } catch {
-      throw Object.assign(new Error(`Thoughtwell can't replace ${target} (no permission). Download the new AppImage from the release page instead.`), { available: true });
+      throw Object.assign(new Error(`Thoughtwell can't replace ${target} (no permission). Download the new version from the release page instead.`), { available: true });
     }
 
     const expected = checksumFor(await (await this.download(sumsAsset)).text(), name);
@@ -163,7 +181,9 @@ export class Updater {
       }
       if (hash.digest('hex') !== expected) throw new Error(`The downloaded ${name} doesn't match SHA256SUMS, so it was not installed.`);
       await chmod(part, 0o755);
+      if (this.windows) await rm(target, { force: true });
       await rename(part, target);
+      if (this.windows) this.installer = target;
     } catch (err) {
       await rm(part, { force: true });
       throw err;

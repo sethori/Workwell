@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "license": "GPL-3.0-or-later",
   "private": true,
-  "description": "Thoughtwell desktop app: a local-first second brain stored as Markdown files",
+  "description": "Thoughtwell desktop app: create, track and manage workflows, their documents and SOPs, stored as Markdown files",
   "author": "Thoughtwell",
   "type": "module",
   "main": "dist/main.mjs",
@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "bundle": "node scripts/build.mjs",
     "dev": "node scripts/build.mjs && THOUGHTWELL_DEV_URL=http://localhost:5173 THOUGHTWELL_RESOURCES=. electron .",
-    "package": "pnpm --filter @notes/web build && node scripts/build.mjs && electron-builder --linux AppImage"
+    "package": "pnpm --filter @notes/web build && node scripts/build.mjs && electron-builder --linux AppImage",
+    "package:win": "pnpm --filter @notes/web build && node scripts/build.mjs && electron-builder --win nsis"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -50,6 +51,21 @@
       "artifactName": "Thoughtwell-${version}-${arch}.AppImage",
       "executableName": "thoughtwell",
       "icon": "build/icons"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icons/256x256.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Thoughtwell-Setup-${version}-${arch}.${ext}",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Thoughtwell",
+      "deleteAppDataOnUninstall": false
     }
   }
 }
