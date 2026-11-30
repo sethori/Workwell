@@ -417,6 +417,22 @@ function mcpCommand(): string[] {
 
 /** --mcp: serve the workspace the app last opened (or --workspace) to one agent, then exit when it disconnects. */
 async function runMcpMode(): Promise<void> {
+  if (WINDOWS) {
+    // Electron's main process can't read stdin on Windows: run the server as plain Node in a child
+    // that inherits the agent's stdio, and exit with it.
+    const args = process.argv.slice(app.isPackaged ? 1 : 2).filter((a) => a !== '--mcp');
+    const child = spawn(process.execPath, [join(here, 'mcp.mjs'), ...args], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', WORKWELL_SETTINGS_DIR: app.getPath('userData'), WORKWELL_VERSION: app.getVersion() },
+      stdio: 'inherit',
+      windowsHide: true,
+    });
+    child.on('exit', (code) => app.exit(code ?? 1));
+    child.on('error', (err) => {
+      console.error(err);
+      app.exit(1);
+    });
+    return;
+  }
   const dir = findWorkspace(process.argv, app.getPath('userData'));
   if (!dir || !existsSync(dir)) {
     console.error(`${PRODUCT}: no workspace found. Open ${PRODUCT} once to choose one, or pass --workspace <folder>.`);

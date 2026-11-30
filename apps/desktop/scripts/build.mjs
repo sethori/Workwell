@@ -13,6 +13,15 @@ await build({
   banner: { js: "import { createRequire as __createRequire } from 'node:module';\nconst require = __createRequire(import.meta.url);" },
 });
 
+// The MCP server without Electron, run with ELECTRON_RUN_AS_NODE on Windows (see src/mcp-node.ts).
+await build({
+  ...common,
+  entryPoints: ['src/mcp-node.ts'],
+  format: 'esm',
+  outfile: 'dist/mcp.mjs',
+  banner: { js: "import { createRequire as __createRequire } from 'node:module';\nconst require = __createRequire(import.meta.url);" },
+});
+
 // A sandboxed preload must be a single CommonJS file.
 await build({ ...common, entryPoints: ['src/preload.ts'], format: 'cjs', outfile: 'dist/preload.cjs' });
 
