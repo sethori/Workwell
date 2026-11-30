@@ -83,11 +83,16 @@ export async function uiChecks(w: BrowserWindow, service: VaultService): Promise
         click(await wait('document link', () => [...document.querySelectorAll('.doc-item')].find((b) => b.innerText.includes('Request form'))));
         const pm = await wait('editor', () => $('.ProseMirror[contenteditable="true"]'));
         await wait('form text', () => pm.innerText.includes('zebra laptops'));
-        pm.focus();
-        const sel = getSelection(); sel.selectAllChildren(pm); sel.collapseToEnd();
-        document.execCommand('insertText', false, ' typed in the app');
+        // The window is hidden, so focus can be slow to arrive (on Windows especially): type until the editor has it.
+        for (let i = 0; i < 5 && !pm.innerText.includes('typed in the app'); i++) {
+          pm.focus();
+          const sel = getSelection(); sel.selectAllChildren(pm); sel.collapseToEnd();
+          document.execCommand('insertText', false, ' typed in the app');
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        if (!pm.innerText.includes('typed in the app')) return 'could not type into the editor';
         disk = '';
-        for (let t = 0; t < 4000 && !disk.includes('typed in the app'); t += 100) {
+        for (let t = 0; t < 10000 && !disk.includes('typed in the app'); t += 100) {
           await new Promise((r) => setTimeout(r, 100));
           disk = (await window.workwell.read('${dir}/Request form.md')).content;
         }
