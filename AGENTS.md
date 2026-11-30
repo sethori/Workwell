@@ -52,7 +52,7 @@ Generated, never commit: `node_modules/`, `dist/`, `apps/desktop/release/`, `app
 
 ## Known open issues
 - Still to come: shared multi-user backend (assign to other people who see their own tasks), branching rules in templates (for example extra approval above an amount), PDF form filling, `[[` link autocomplete, macOS build, code signing for Windows.
-- The Windows build and its updater have been tested only by CI's smoke tests, not by a person on Windows. Whether `--mcp` works over stdio from the Windows GUI executable is checked by CI's MCP smoke test.
+- The Windows build has been tested only by CI's smoke tests (app and MCP), not by a person on Windows, and its self-update has never run for real. On Windows, `--mcp` runs `dist/mcp.mjs` in a child with `ELECTRON_RUN_AS_NODE=1`, because Electron's main process can't read stdin there.
 - The AppImage needs glibc 2.39+ and FUSE 2, and it can't run as root. Without FUSE, `--appimage-extract-and-run` prints to stdout, which breaks `--mcp`: extract once and run `squashfs-root/workwell --mcp` instead.
 
 ## How to work here (owner preferences)
