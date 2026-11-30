@@ -7,7 +7,7 @@ every push to `main` is released as the next `vX.Y.Z`, and each GitHub release
 lists that version's commits. A heading's version is the first release that
 included those changes.
 
-## Unreleased
+## 2026-11-30 (from 1.0.5)
 
 Thoughtwell is now **Workwell**, rebuilt as an app for creating, tracking and managing
 workflows. The notes and Brain areas are gone; your old notes folder (`~/Thoughtwell`) is
