@@ -7,13 +7,13 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { VaultService } from '@notes/vault';
+import { VaultService } from '@workwell/vault';
 import { createServer, findWorkspace } from '../src/index.js';
 
 type Result = { isError?: boolean; content: { type: string; text: string }[] };
 
 async function setup(t: { after: (fn: () => Promise<void>) => void }) {
-  const dir = await mkdtemp(join(tmpdir(), 'thoughtwell-mcp-'));
+  const dir = await mkdtemp(join(tmpdir(), 'workwell-mcp-'));
   const service = await VaultService.open(dir, { watch: false });
   const server = createServer(service);
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -114,8 +114,8 @@ test('agents cannot change templates, SOPs, the org chart or workflow.md, nor le
 });
 
 test('the command-line server speaks MCP over stdio and finds the workspace from app settings', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'thoughtwell-mcp-cli-'));
-  const settings = await mkdtemp(join(tmpdir(), 'thoughtwell-settings-'));
+  const dir = await mkdtemp(join(tmpdir(), 'workwell-mcp-cli-'));
+  const settings = await mkdtemp(join(tmpdir(), 'workwell-settings-'));
   t.after(() => Promise.all([rm(dir, { recursive: true, force: true }), rm(settings, { recursive: true, force: true })]).then(() => {}));
   await writeFile(join(settings, 'settings.json'), JSON.stringify({ workspacePath: dir }));
   assert.equal(findWorkspace([], settings), dir);

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { SearchIndex, Vault, VaultError, VaultService } from '../src/index.js';
 
 async function tempDir(): Promise<string> {
-  return mkdtemp(join(tmpdir(), 'thoughtwell-test-'));
+  return mkdtemp(join(tmpdir(), 'workwell-test-'));
 }
 
 test('a new workspace gets the standard folders and starter files, and never gets them back once removed', async (t) => {

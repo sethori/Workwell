@@ -33,4 +33,4 @@ const bridge: Bridge = {
   },
 };
 
-contextBridge.exposeInMainWorld('thoughtwell', bridge);
+contextBridge.exposeInMainWorld('workwell', bridge);

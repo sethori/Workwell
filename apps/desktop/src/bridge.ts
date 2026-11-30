@@ -1,1 +1,1 @@
-export * from '@notes/shared/bridge';
+export * from '@workwell/shared/bridge';

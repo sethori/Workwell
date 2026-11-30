@@ -20,9 +20,9 @@ export function describeUpdate(u: UpdateStatus): string {
     case 'downloading':
       return `Downloading ${u.latest}… ${Math.round((u.progress ?? 0) * 100)}%`;
     case 'ready':
-      return `Thoughtwell ${u.latest} is installed. It starts the next time you open Thoughtwell, or restart now.`;
+      return `Workwell ${u.latest} is installed. It starts the next time you open Workwell, or restart now.`;
     case 'available':
-      return `Thoughtwell ${u.latest} is available. ${u.message ?? ''}`;
+      return `Workwell ${u.latest} is available. ${u.message ?? ''}`;
     case 'unsupported':
       return 'Updates install only in the AppImage. This copy runs from source, but you can still check for new releases.';
     case 'error':
@@ -63,7 +63,7 @@ export function UpdatesSection({ status }: { status: UpdateStatus }) {
       </div>
       <label className="check">
         <input type="checkbox" checked={status.auto} onChange={(e) => void tw.setUpdateOptions({ auto: e.target.checked })} />
-        Check for updates when Thoughtwell opens
+        Check for updates when Workwell opens
       </label>
       {err && <p className="error">{err}</p>}
     </div>

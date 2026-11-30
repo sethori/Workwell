@@ -1,19 +1,19 @@
 /**
  * Running the MCP server on stdin/stdout for one workspace. The workspace is, in order:
- * --workspace <dir> (or --vault), $THOUGHTWELL_WORKSPACE, or the folder the desktop app last opened.
+ * --workspace <dir> (or --vault), $WORKWELL_WORKSPACE, or the folder the desktop app last opened.
  */
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { VaultService } from '@notes/vault';
+import { VaultService } from '@workwell/vault';
 import { createServer } from './server.js';
 
-/** Where the desktop app keeps settings.json (Electron's userData for "Thoughtwell"). */
+/** Where the desktop app keeps settings.json (Electron's userData for "Workwell"). */
 export function defaultSettingsDir(): string {
-  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'Thoughtwell');
-  if (process.platform === 'win32') return join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), 'Thoughtwell');
-  return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'Thoughtwell');
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'Workwell');
+  if (process.platform === 'win32') return join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), 'Workwell');
+  return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'Workwell');
 }
 
 export function findWorkspace(argv: string[], settingsDir = defaultSettingsDir()): string | null {
@@ -21,7 +21,7 @@ export function findWorkspace(argv: string[], settingsDir = defaultSettingsDir()
     const i = argv.indexOf(flag);
     if (i >= 0 && argv[i + 1]) return argv[i + 1]!;
   }
-  if (process.env.THOUGHTWELL_WORKSPACE) return process.env.THOUGHTWELL_WORKSPACE;
+  if (process.env.WORKWELL_WORKSPACE) return process.env.WORKWELL_WORKSPACE;
   try {
     const s = JSON.parse(readFileSync(join(settingsDir, 'settings.json'), 'utf8')) as { workspacePath?: string };
     return s.workspacePath ?? null;
@@ -40,7 +40,7 @@ export async function runStdio(workspacePath: string, opts: { version?: string }
     process.stdin.once('end', () => resolve());
   });
   await server.connect(transport);
-  console.error(`Thoughtwell MCP server ready for ${service.root}`);
+  console.error(`Workwell MCP server ready for ${service.root}`);
   await done;
   await server.close().catch(() => {});
   await service.close();

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ACCENT_PRESETS, DENSITIES, THEME_MODES, type AccentPreset, type Preferences } from '@notes/shared';
+import { ACCENT_PRESETS, DENSITIES, THEME_MODES, type AccentPreset, type Preferences } from '@workwell/shared';
 import { tw, type UpdateStatus, type WorkspaceInfo } from '../lib/vault';
 import { Dialog } from './Dialog';
 import { UpdatesSection } from './UpdatesSection';
@@ -7,7 +7,7 @@ import { UpdatesSection } from './UpdatesSection';
 /** How to add the app's MCP server to an agent, quoted for a shell. */
 function claudeCommand(cmd: string[], windows: boolean): string {
   const q = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : windows ? `"${s}"` : `'${s.replace(/'/g, `'\\''`)}'`);
-  return `claude mcp add --scope user thoughtwell -- ${cmd.map(q).join(' ')}`;
+  return `claude mcp add --scope user workwell -- ${cmd.map(q).join(' ')}`;
 }
 
 export function SettingsDialog({
@@ -73,7 +73,7 @@ export function SettingsDialog({
       </div>
       <div className="field">
         <span>AI agents (MCP)</span>
-        <small className="muted">Agents such as Claude Code can read your workflows, update tasks and draft documents through Thoughtwell's MCP server. To add it to Claude Code:</small>
+        <small className="muted">Agents such as Claude Code can read your workflows, update tasks and draft documents through Workwell's MCP server. To add it to Claude Code:</small>
         <code className="path">{mcp}</code>
         <div className="row">
           <button type="button" className="btn" onClick={() => void tw.copyText(mcp)}>
@@ -83,7 +83,7 @@ export function SettingsDialog({
       </div>
       {update && <UpdatesSection status={update} />}
       <p className="hint">
-        Thoughtwell {info.version}. Everything stays on this computer: your workflows are the Markdown files in the workspace folder. App settings live in {info.appData}.
+        Workwell {info.version}. Everything stays on this computer: your workflows are the Markdown files in the workspace folder. App settings live in {info.appData}.
       </p>
     </Dialog>
   );

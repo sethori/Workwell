@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import { mergeAttributes, Node, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
-import { ATTACHMENTS_DIR, dirname, joinPath, SKETCH_SUFFIX } from '@notes/shared';
+import { ATTACHMENTS_DIR, dirname, joinPath, SKETCH_SUFFIX } from '@workwell/shared';
 import { currentNotePath, errorText, resolveFromNote, tw, vaultUrl } from '../lib/vault';
 
 // Excalidraw is large; it loads only when someone opens a sketch to edit.

@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
-  // The desktop app loads the build from app://thoughtwell/, so asset links must be relative.
+  // The desktop app loads the build from app://workwell/, so asset links must be relative.
   base: './',
   // Excalidraw checks this at runtime (it also supports Preact).
   define: { 'process.env.IS_PREACT': JSON.stringify('false') },

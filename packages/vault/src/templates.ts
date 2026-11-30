@@ -1,4 +1,4 @@
-import { AGENTS_FILE, DIRS, ORG_FILE, TEMPLATE_FILE, WORKFLOW_FILE } from '@notes/shared';
+import { AGENTS_FILE, DIRS, ORG_FILE, TEMPLATE_FILE, WORKFLOW_FILE } from '@workwell/shared';
 
 /**
  * Files a new workspace starts with: agent instructions, a small org chart and
@@ -17,10 +17,10 @@ export function starterFiles(): Record<string, string> {
   };
 }
 
-export const AGENTS_MD = `<!-- Thoughtwell workspace instructions for AI agents, format v2. Edit freely: Thoughtwell never overwrites this file. -->
+export const AGENTS_MD = `<!-- Workwell workspace instructions for AI agents, format v2. Edit freely: Workwell never overwrites this file. -->
 # Instructions for AI agents
 
-This folder is a Thoughtwell workspace: the owner's workflows (procurement
+This folder is a Workwell workspace: the owner's workflows (procurement
 requests and other processes), the documents each one produces, the templates
 they start from, standard operating procedures and an org chart. Everything is
 plain Markdown with YAML frontmatter.
@@ -34,7 +34,7 @@ plain Markdown with YAML frontmatter.
 
 ## The rules
 
-1. **Prefer the Thoughtwell MCP server** (\`thoughtwell\`) when you have it: its
+1. **Prefer the Workwell MCP server** (\`workwell\`) when you have it: its
    tools start workflows, update tasks and write documents safely. It can write
    only inside \`${DIRS.workflows}/\` and never deletes anything.
 2. **Don't change templates, SOPs or the org chart** unless the owner asks you to.

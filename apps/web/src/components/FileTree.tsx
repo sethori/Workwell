@@ -1,5 +1,5 @@
 import { useMemo, useState, type DragEvent } from 'react';
-import { dirname, joinPath, noteName, safeFileName, type Entry } from '@notes/shared';
+import { dirname, joinPath, noteName, safeFileName, type Entry } from '@workwell/shared';
 import { errorText, tw } from '../lib/vault';
 import { keep, remember } from '../lib/theme';
 import { Icon, type IconName } from './Icon';
@@ -31,7 +31,7 @@ function buildTree(entries: Entry[], rootDir: string): TreeNode[] {
 const ICON: Partial<Record<Entry['kind'], IconName>> = { dir: 'folder', note: 'note', image: 'image', sketch: 'sketch', text: 'text', pdf: 'pdf' };
 
 /** Internal drags carry a workspace path; drops from the desktop carry files. */
-const DRAG_TYPE = 'application/x-thoughtwell-path';
+const DRAG_TYPE = 'application/x-workwell-path';
 
 type Ask = { kind: 'note' | 'folder'; dir: string } | { kind: 'rename'; entry: Entry };
 

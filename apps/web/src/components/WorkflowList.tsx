@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { currentStageIndex, currentStageName, isoDate, isOverdue, openTasks, progress, WORKFLOW_STATUSES, WORKFLOW_STATUS_LABEL, type WorkflowStatus } from '@notes/shared';
+import { currentStageIndex, currentStageName, isoDate, isOverdue, openTasks, progress, WORKFLOW_STATUSES, WORKFLOW_STATUS_LABEL, type WorkflowStatus } from '@workwell/shared';
 import { useData } from '../lib/data';
 import { keep, remember } from '../lib/theme';
 import type { WorkflowItem } from '../lib/vault';

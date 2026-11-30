@@ -1,7 +1,7 @@
 /**
  * The calls the web app can make to the desktop app, shared by the main
  * process (which implements them), the preload script (which exposes them as
- * window.thoughtwell) and the web app (which types them).
+ * window.workwell) and the web app (which types them).
  */
 import type { FileKind, Section } from './layout.js';
 import type { Org } from './org.js';

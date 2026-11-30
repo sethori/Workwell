@@ -35,7 +35,7 @@ jobs:
       - run: pnpm install ${{ hashFiles('pnpm-lock.yaml') != '' && '--frozen-lockfile' || '' }}
       - run: pnpm typecheck
       - run: pnpm test   # includes the version-script tests
-      - run: pnpm --filter @notes/web exec vite build
+      - run: pnpm --filter @workwell/web exec vite build
 
   appimage:
     needs: test
@@ -73,8 +73,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Thoughtwell-AppImage
-          path: apps/desktop/release/Thoughtwell-*.AppImage
+          name: Workwell-AppImage
+          path: apps/desktop/release/Workwell-*.AppImage
           if-no-files-found: error
 
       # Starts the real AppImage on a virtual display with a throwaway workspace, checks
@@ -85,8 +85,8 @@ jobs:
       - name: Smoke test the AppImage
         working-directory: apps/desktop/release
         run: |
-          chmod +x Thoughtwell-*.AppImage
-          xvfb-run -a ./Thoughtwell-*.AppImage --appimage-extract-and-run --no-sandbox --smoke 2>&1 | tee smoke.log
+          chmod +x Workwell-*.AppImage
+          xvfb-run -a ./Workwell-*.AppImage --appimage-extract-and-run --no-sandbox --smoke 2>&1 | tee smoke.log
           grep -q "SMOKE OK" smoke.log
 
       # Starts the packaged app as an MCP server the way an agent would (stdio, no display),
@@ -95,8 +95,8 @@ jobs:
       - name: Smoke test the MCP server
         working-directory: apps/desktop
         run: |
-          (cd release && ./Thoughtwell-*.AppImage --appimage-extract >/dev/null)
-          node scripts/mcp-smoke.mjs release/squashfs-root/thoughtwell --no-sandbox
+          (cd release && ./Workwell-*.AppImage --appimage-extract >/dev/null)
+          node scripts/mcp-smoke.mjs release/squashfs-root/workwell --no-sandbox
 
   windows:
     needs: test
@@ -128,8 +128,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Thoughtwell-Windows
-          path: apps/desktop/release/Thoughtwell-Setup-*.exe
+          name: Workwell-Windows
+          path: apps/desktop/release/Workwell-Setup-*.exe
           if-no-files-found: error
 
       # The same end-to-end checks as on Linux, on the unpacked Windows build. A GUI app's
@@ -137,12 +137,12 @@ jobs:
       - name: Smoke test the Windows build
         working-directory: apps/desktop/release/win-unpacked
         run: |
-          ./Thoughtwell.exe --smoke > smoke.log 2>&1 || { cat smoke.log; exit 1; }
+          ./Workwell.exe --smoke > smoke.log 2>&1 || { cat smoke.log; exit 1; }
           cat smoke.log
 
       - name: Smoke test the MCP server on Windows
         working-directory: apps/desktop
-        run: node scripts/mcp-smoke.mjs release/win-unpacked/Thoughtwell.exe
+        run: node scripts/mcp-smoke.mjs release/win-unpacked/Workwell.exe
 
   release:
     needs: [appimage, windows]
@@ -159,15 +159,19 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
-          name: Thoughtwell-AppImage
+          name: Workwell-AppImage
           path: dist
       - uses: actions/download-artifact@v4
         with:
-          name: Thoughtwell-Windows
+          name: Workwell-Windows
           path: dist
+      # Copies installed as Thoughtwell 1.0.4 (before the rename) look for this name to update themselves.
+      - name: Legacy AppImage name for Thoughtwell installs
+        working-directory: dist
+        run: cp Workwell-$VERSION-x86_64.AppImage Thoughtwell-$VERSION-x86_64.AppImage
       - name: Checksums
         working-directory: dist
-        run: sha256sum Thoughtwell-*.AppImage Thoughtwell-Setup-*.exe > SHA256SUMS && cat SHA256SUMS
+        run: sha256sum Workwell-*.AppImage Thoughtwell-*.AppImage Workwell-Setup-*.exe > SHA256SUMS && cat SHA256SUMS
 
       - name: Publish the release
         run: |
@@ -182,4 +186,4 @@ jobs:
           { echo "## Changes"; echo; git log --no-merges --format='- %s' "$RANGE"; } > notes.md
           cat notes.md
           gh release create "v$VERSION" dist/* \
-            --target "$GITHUB_SHA" --title "Thoughtwell $VERSION" --notes-file notes.md
+            --target "$GITHUB_SHA" --title "Workwell $VERSION" --notes-file notes.md

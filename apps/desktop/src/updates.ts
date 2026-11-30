@@ -8,16 +8,16 @@
 // - Windows: downloads and checks the installer. main.ts runs it silently when the app quits (or
 //   right away for "Restart now"); it replaces the installed app in place.
 //
-// No Electron imports, so it can be exercised under plain Node (THOUGHTWELL_UPDATE_API points it
+// No Electron imports, so it can be exercised under plain Node (WORKWELL_UPDATE_API points it
 // at a stand-in for the GitHub API).
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { access, chmod, constants, mkdir, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { appImageName, checksumFor, installerName, isNewer, type UpdateStatus } from '@notes/shared';
+import { appImageName, checksumFor, installerName, isNewer, type UpdateStatus } from '@workwell/shared';
 
-export const REPO = 'sethori/Thoughtwell';
-const API = process.env.THOUGHTWELL_UPDATE_API ?? `https://api.github.com/repos/${REPO}`;
+export const REPO = 'sethori/Workwell';
+const API = process.env.WORKWELL_UPDATE_API ?? `https://api.github.com/repos/${REPO}`;
 
 interface Asset {
   name: string;
@@ -107,7 +107,7 @@ export class Updater {
   }
 
   private headers(accept: string): Record<string, string> {
-    return { Accept: accept, 'User-Agent': 'Thoughtwell-updater', 'X-GitHub-Api-Version': '2022-11-28' };
+    return { Accept: accept, 'User-Agent': 'Workwell-updater', 'X-GitHub-Api-Version': '2022-11-28' };
   }
 
   private async latestRelease(): Promise<Release> {
@@ -117,7 +117,7 @@ export class Updater {
     } catch (err) {
       throw new Error(`Could not reach GitHub: ${(err as Error).message}`);
     }
-    if (res.status === 404) throw new Error('GitHub found no Thoughtwell releases.');
+    if (res.status === 404) throw new Error('GitHub found no Workwell releases.');
     if (res.status === 403 || res.status === 429) throw new Error('GitHub is limiting requests from this network for now. Try again in an hour.');
     if (!res.ok) throw new Error(`GitHub answered ${res.status} ${res.statusText}`);
     return (await res.json()) as Release;
@@ -128,7 +128,7 @@ export class Updater {
     let res = await fetch(asset.url, { headers: this.headers('application/octet-stream'), redirect: 'manual', signal: AbortSignal.timeout(30 * 60_000) });
     const loc = res.headers.get('location');
     if (res.status >= 300 && res.status < 400 && loc) {
-      res = await fetch(new URL(loc, asset.url), { headers: { 'User-Agent': 'Thoughtwell-updater' }, signal: AbortSignal.timeout(30 * 60_000) });
+      res = await fetch(new URL(loc, asset.url), { headers: { 'User-Agent': 'Workwell-updater' }, signal: AbortSignal.timeout(30 * 60_000) });
     }
     if (!res.ok || !res.body) throw new Error(`Downloading ${asset.name} failed: ${res.status} ${res.statusText}`);
     return res;
@@ -151,7 +151,7 @@ export class Updater {
       await access(dir, constants.W_OK);
       if (!this.windows) await access(target, constants.W_OK);
     } catch {
-      throw Object.assign(new Error(`Thoughtwell can't replace ${target} (no permission). Download the new version from the release page instead.`), { available: true });
+      throw Object.assign(new Error(`Workwell can't replace ${target} (no permission). Download the new version from the release page instead.`), { available: true });
     }
 
     const expected = checksumFor(await (await this.download(sumsAsset)).text(), name);

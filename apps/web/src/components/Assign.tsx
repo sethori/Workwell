@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { groupTree, isOverdue, peopleIn, TASK_STATUS_LABEL, WORKFLOW_STATUS_LABEL, type Assignee, type Org, type TaskStatus, type TreeNode, type OrgGroup, type WorkflowStatus } from '@notes/shared';
+import { groupTree, isOverdue, peopleIn, TASK_STATUS_LABEL, WORKFLOW_STATUS_LABEL, type Assignee, type Org, type TaskStatus, type TreeNode, type OrgGroup, type WorkflowStatus } from '@workwell/shared';
 import { colorFor, initials, relativeDay } from '../lib/data';
 
 /** Groups as <option>s, indented to show the tree. */

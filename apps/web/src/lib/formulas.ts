@@ -2,7 +2,7 @@ import { Extension, type Editor } from '@tiptap/react';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, TextSelection, type EditorState } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { cellAddress, evaluateGrid, FORMULA_ERROR_HELP, formatResult } from '@notes/shared';
+import { cellAddress, evaluateGrid, FORMULA_ERROR_HELP, formatResult } from '@workwell/shared';
 
 /**
  * Table formulas. A cell whose text starts with "=" shows its result; put the

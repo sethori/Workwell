@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { groupTree, openTasks, removeGroup, slugId, wouldLoop, type Org, type OrgGroup, type OrgPerson, type TreeNode } from '@notes/shared';
+import { groupTree, openTasks, removeGroup, slugId, wouldLoop, type Org, type OrgGroup, type OrgPerson, type TreeNode } from '@workwell/shared';
 import { colorFor, initials, useData } from '../lib/data';
 import { keep, remember } from '../lib/theme';
 import { errorText, tw } from '../lib/vault';

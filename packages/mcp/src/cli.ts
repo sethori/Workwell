@@ -3,7 +3,7 @@ import { findWorkspace, runStdio } from './stdio.js';
 
 const workspace = findWorkspace(process.argv.slice(2));
 if (!workspace) {
-  console.error('No workspace found. Pass --workspace <folder>, set THOUGHTWELL_WORKSPACE, or open a workspace in the Thoughtwell app once.');
+  console.error('No workspace found. Pass --workspace <folder>, set WORKWELL_WORKSPACE, or open a workspace in the Workwell app once.');
   process.exit(2);
 }
 runStdio(workspace).then(

@@ -1,4 +1,4 @@
-import { dirname, inlineTags, noteName, parseMeta, sectionOf, splitFrontmatter, wikilinks, type FileKind, type NoteMeta, type SearchHit, type Section } from '@notes/shared';
+import { dirname, inlineTags, noteName, parseMeta, sectionOf, splitFrontmatter, wikilinks, type FileKind, type NoteMeta, type SearchHit, type Section } from '@workwell/shared';
 
 export type { SearchHit };
 

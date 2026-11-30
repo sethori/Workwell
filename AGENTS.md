@@ -1,11 +1,11 @@
-# Thoughtwell: agent guide
+# Workwell: agent guide
 
 ## What this project is
-Thoughtwell is a local-first desktop app for creating, tracking and managing workflows (Electron; Linux AppImage and Windows NSIS installer). A workspace is a plain folder of Markdown: `Workflows/<ID Title>/` (one folder per workflow: `workflow.md` with stages, tasks, assignees, fields and activity in YAML frontmatter, plus its documents), `Templates/<Name>/` (`template.md` plus document templates with `{{field}}` placeholders), `SOPs/`, and `Org/Org chart.md` (groups and people; tasks are assigned by id). The workspace's own `AGENTS.md` and the example procurement template come from `packages/vault/src/templates.ts`. There is no server: a shared multi-user backend is a later, optional addition. README.md has the features and file formats.
+Workwell is a local-first desktop app for creating, tracking and managing workflows (Electron; Linux AppImage and Windows NSIS installer). A workspace is a plain folder of Markdown: `Workflows/<ID Title>/` (one folder per workflow: `workflow.md` with stages, tasks, assignees, fields and activity in YAML frontmatter, plus its documents), `Templates/<Name>/` (`template.md` plus document templates with `{{field}}` placeholders), `SOPs/`, and `Org/Org chart.md` (groups and people; tasks are assigned by id). The workspace's own `AGENTS.md` and the example procurement template come from `packages/vault/src/templates.ts`. There is no server: a shared multi-user backend is a later, optional addition. README.md has the features and file formats.
 
 ```
 apps/desktop     Electron main: IPC handlers (main.ts), preload bridge, app:// + vault:// (protocols.ts), updater (updates.ts), PDF export, --smoke (smoke.ts); build/icon.svg (PNGs: scripts/icons.sh)
-apps/web         React + Vite + TipTap UI (Home, Workflows, Templates, SOPs, Org chart); reaches disk only via window.thoughtwell (lib/vault.ts); app data in lib/data.ts
+apps/web         React + Vite + TipTap UI (Home, Workflows, Templates, SOPs, Org chart); reaches disk only via window.workwell (lib/vault.ts); app data in lib/data.ts
 packages/mcp     MCP server for agents: workflow tools over VaultService, writes only in workflow folders (assertWritable); run by `--mcp` in the app
 packages/vault   Folder access (safe paths, atomic writes, import), search index, watcher, Workspace (workflow/template/org operations); tests
 packages/shared  workflow.ts (templates, workflows, stage logic), org.ts, layout.ts, Markdown <-> editor JSON, frontmatter, bridge types, html.ts (PDF), formulas, charts, theme
@@ -19,13 +19,13 @@ pnpm dev                          # Vite :5173 + Electron window
 pnpm typecheck
 pnpm test                         # shared + vault unit tests, version tests
 pnpm desktop:package              # AppImage in apps/desktop/release (desktop:package:win on Windows: NSIS installer)
-THOUGHTWELL_RESOURCES=<dir containing web/> electron apps/desktop --smoke   # end-to-end check, throwaway vault
+WORKWELL_RESOURCES=<dir containing web/> electron apps/desktop --smoke   # end-to-end check, throwaway vault
 node apps/desktop/scripts/mcp-smoke.mjs <electron or AppImage> [args]       # MCP mode over stdio, throwaway vault
 ```
 Generated, never commit: `node_modules/`, `dist/`, `apps/desktop/release/`, `apps/desktop/resources/`, `coverage/`, `.env`.
 
 ## Things every agent must know
-- **The workspace is the user's real data.** Never run the app, tests or scripts against it (default `~/Workflows`; their old notes vault `~/Thoughtwell` too). Tests and `--smoke` use temp folders. Deleting goes to the system trash (`shell.trashItem`), never `rm`.
+- **The workspace is the user's real data.** Never run the app, tests or scripts against it (default `~/Workflows`; their old Thoughtwell notes vault `~/Thoughtwell` too). Tests and `--smoke` use temp folders. Deleting goes to the system trash (`shell.trashItem`), never `rm`.
 - **Markdown is the storage format, not an export.** Every editor node needs a Markdown form in `markdown.ts` and a parse in `parse.ts`, and must round-trip (test in `packages/shared/test/markdown.test.ts`). Unknown content becomes `rawMarkdown`, written back verbatim. Workflow, template and org YAML must round-trip too, keeping unknown keys (`workflow.test.ts`, `org.test.ts`). A document is only written when the user edits it.
 - Workflow changes go through `Workspace` (`packages/vault/src/workspace.ts`): read, apply a pure function from `workflow.ts`, write with the version read, retry on conflict. Don't write `workflow.md` from the UI directly.
 - **All disk access goes through `Vault`** (`resolve()` blocks `..` and symlink escapes), and the web app reaches it only via the bridge (`packages/shared/src/bridge.ts`, `CALLS`). Add a call in all three places: bridge type, `CALLS`, handler in `main.ts`.
@@ -35,7 +35,7 @@ Generated, never commit: `node_modules/`, `dist/`, `apps/desktop/release/`, `app
 - `vault://` serves HTML/JS as text and sandboxes everything except PDFs. Keep it that way: agents save untrusted web content.
 - Don't change the workspace layout, YAML keys or AGENTS.md template lightly: existing workspaces and agents depend on them. Starter files are written only into a new workspace.
 - `pnpm-lock.yaml` is committed; CI installs with `--frozen-lockfile`. Commit lockfile changes with the dependency change.
-- Self-update (`apps/desktop/src/updates.ts`) reads the latest GitHub release of `sethori/Thoughtwell` and needs `Thoughtwell-<ver>-x86_64.AppImage`, `Thoughtwell-Setup-<ver>-x64.exe` and `SHA256SUMS`. Keep those names in CI. Linux swaps the AppImage in place (same path); Windows runs the installer silently on quit. The check on open runs only in release builds (not 0.0.0, `--smoke` or `--mcp`). Renaming the product means keeping old copies able to find the new assets.
+- Self-update (`apps/desktop/src/updates.ts`) reads the latest GitHub release of `sethori/Workwell` and needs `Workwell-<ver>-x86_64.AppImage`, `Workwell-Setup-<ver>-x64.exe` and `SHA256SUMS`. Keep those names in CI. Linux swaps the AppImage in place (same path); Windows runs the installer silently on quit. The check on open runs only in release builds (not 0.0.0, `--smoke` or `--mcp`). Thoughtwell 1.0.4 installs look for `Thoughtwell-<ver>-x86_64.AppImage`, so the release job also publishes the AppImage under that name; keep it until no 1.0.4 copies are left.
 - Say clearly what was and wasn't tested for real (unit tests vs. the smoke test vs. a person using the app vs. CI).
 
 ## Versioning and releases
@@ -48,12 +48,12 @@ Generated, never commit: `node_modules/`, `dist/`, `apps/desktop/release/`, `app
 - 2026-11-19: Automatic versioning and GitHub releases set up. The first release will be 1.0.1.
 - 2026-11-19: Pivot to local-first. Server, Postgres and Docker deploy removed; Markdown vault with Me/ and Brain/ areas for AI agents.
 - 2026-11-20: Self-update from GitHub releases; repo public under GPL-3.0-or-later.
-- 2026-11-30: Rebuilt as a workflow manager (workflows, templates, SOPs, org chart); notes/Brain removed; Windows installer added. Product name under review (Stepwell, Workwell, Flowwell…).
+- 2026-11-30: Rebuilt as a workflow manager (workflows, templates, SOPs, org chart); notes/Brain removed; Windows installer added. Renamed from Thoughtwell to Workwell (repo `sethori/Workwell`).
 
 ## Known open issues
 - Still to come: shared multi-user backend (assign to other people who see their own tasks), branching rules in templates (for example extra approval above an amount), PDF form filling, `[[` link autocomplete, macOS build, code signing for Windows.
 - The Windows build and its updater have been tested only by CI's smoke tests, not by a person on Windows. Whether `--mcp` works over stdio from the Windows GUI executable is checked by CI's MCP smoke test.
-- The AppImage needs glibc 2.39+ and FUSE 2, and it can't run as root. Without FUSE, `--appimage-extract-and-run` prints to stdout, which breaks `--mcp`: extract once and run `squashfs-root/thoughtwell --mcp` instead.
+- The AppImage needs glibc 2.39+ and FUSE 2, and it can't run as root. Without FUSE, `--appimage-extract-and-run` prints to stdout, which breaks `--mcp`: extract once and run `squashfs-root/workwell --mcp` instead.
 
 ## How to work here (owner preferences)
 - **Communication:** give concise, plain answers and lead with the outcome. Explain trade-offs only when they matter. No filler. When reporting work, say what was verified and what wasn't.

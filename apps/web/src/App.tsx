@@ -11,7 +11,7 @@ import {
   type Entry,
   type Org,
   type Preferences,
-} from '@notes/shared';
+} from '@workwell/shared';
 import { hasBridge, tw, type TemplateItem, type UpdateStatus, type WorkflowItem, type WorkspaceInfo } from './lib/vault';
 import { applyTheme, keep, loadPreferences, remember, savePreferences } from './lib/theme';
 import { DataContext, navFor, type AppData, type Nav, type View } from './lib/data';
@@ -167,7 +167,7 @@ export function App() {
     return (
       <div className="stage">
         <div className="welcome">
-          <h2>Thoughtwell runs as a desktop app</h2>
+          <h2>Workwell runs as a desktop app</h2>
           <p>Start it with pnpm dev (which opens the desktop window), or install the AppImage or the Windows installer.</p>
         </div>
       </div>
@@ -263,7 +263,7 @@ export function App() {
         {update?.state === 'ready' && laterFor !== update.latest && dialog?.kind !== 'settings' && (
           <div className="update-notice" role="status">
             <span>
-              Thoughtwell {update.latest} is {info.platform === 'win32' ? 'downloaded and installs when you close the app' : 'installed and starts next time you open it'}.
+              Workwell {update.latest} is {info.platform === 'win32' ? 'downloaded and installs when you close the app' : 'installed and starts next time you open it'}.
             </span>
             <button type="button" className="btn pri" onClick={() => void tw.restartToUpdate()}>
               Restart now

@@ -2,7 +2,7 @@ import { constants, existsSync, realpathSync } from 'node:fs';
 import { copyFile, cp, lstat, mkdir, open, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
-import { ATTACHMENTS_DIR, DIRS, fileKind, safeFileName, type Entry } from '@notes/shared';
+import { ATTACHMENTS_DIR, DIRS, fileKind, safeFileName, type Entry } from '@workwell/shared';
 
 export type { Entry };
 import { starterFiles } from './templates.js';
@@ -31,7 +31,7 @@ export const MAX_INDEXED_BYTES = 4 * 1024 * 1024;
 
 const toPosix = (p: string) => p.split(sep).join('/');
 
-/** Hidden files and folders (.git, .obsidian, .thoughtwell, editor swap files) are left out. */
+/** Hidden files and folders (.git, .obsidian, .workwell, editor swap files) are left out. */
 export function isHidden(rel: string): boolean {
   return rel.split('/').some((part) => part.startsWith('.') || part === 'node_modules' || part.endsWith('~'));
 }

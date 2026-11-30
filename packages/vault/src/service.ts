@@ -1,7 +1,7 @@
 import { readdir, stat } from 'node:fs/promises';
 import { sep } from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
-import { fileKind, isNotePath } from '@notes/shared';
+import { fileKind, isNotePath } from '@workwell/shared';
 import { isHidden, MAX_INDEXED_BYTES, Vault } from './vault.js';
 import { SearchIndex } from './search.js';
 import { Workspace } from './workspace.js';

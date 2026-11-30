@@ -192,7 +192,7 @@ function block(n: PMNode): string {
     case 'rawMarkdown':
       return String(n.attrs?.source ?? '').replace(/\n+$/, '');
     default:
-      return n.content ? blocks(n.content) : `<!-- ${n.type} block: open in Thoughtwell to view -->`;
+      return n.content ? blocks(n.content) : `<!-- ${n.type} block: open in Workwell to view -->`;
   }
 }
 

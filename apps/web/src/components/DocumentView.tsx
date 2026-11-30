@@ -14,7 +14,7 @@ import {
   templateDirOf,
   workflowDirOf,
   type PMNode,
-} from '@notes/shared';
+} from '@workwell/shared';
 import { CODE_LANGUAGES, extensions, placeholder } from '../lib/extensions';
 import { currentCell, insertColumnFormula } from '../lib/formulas';
 import { useData } from '../lib/data';

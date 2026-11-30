@@ -1,4 +1,4 @@
-# Thoughtwell
+# Workwell
 
 A desktop app for creating, tracking and managing your workflows: processes
 such as a procurement request, where each request moves through stages, each
@@ -19,17 +19,17 @@ documents.
 Everything is plain Markdown in a folder on your computer. There is no server
 and no account. A shared, multi-user backend may come later.
 
-Thoughtwell runs on Linux (AppImage) and Windows (installer), and updates
+Workwell runs on Linux (AppImage) and Windows (installer), and updates
 itself from GitHub releases.
 
 ## The workspace
 
-The first time you start Thoughtwell, you choose a folder for your workspace
+The first time you start Workwell, you choose a folder for your workspace
 (by default `~/Workflows`). It looks like this:
 
 ```
 ~/Workflows/
-  AGENTS.md                         Rules for AI agents. Edit freely; Thoughtwell never overwrites it.
+  AGENTS.md                         Rules for AI agents. Edit freely; Workwell never overwrites it.
   Workflows/
     PR-0001 Laptops for new hires/
       workflow.md                   Stages, tasks, assignees, due dates, fields and activity (YAML frontmatter)
@@ -93,13 +93,13 @@ Markdown tools still show sensibly:
 
 `workflow.md`, `template.md` and `Org chart.md` keep their structure in YAML
 frontmatter with readable keys (`stages`, `tasks`, `status`, `group`, `person`,
-`due`, `due_in`, `approval`…). You can edit them by hand; keys Thoughtwell
+`due`, `due_in`, `approval`…). You can edit them by hand; keys Workwell
 doesn't know are kept. Task `status` is `todo`, `doing`, `done` or `skipped`;
 workflow `status` is `active`, `on-hold`, `done` or `cancelled`.
 
 ## AI agents (MCP)
 
-Thoughtwell is also an [MCP](https://modelcontextprotocol.io) server, so agents
+Workwell is also an [MCP](https://modelcontextprotocol.io) server, so agents
 such as Claude Code get proper tools instead of raw file access. **Agents can
 read everything, start workflows, update tasks and write documents inside
 workflow folders. They can't change templates, SOPs or the org chart, and
@@ -107,9 +107,9 @@ can't delete anything.** Their changes show in the activity feed under their
 name. Settings has the command to add it, with your real path:
 
 ```bash
-claude mcp add --scope user thoughtwell -- /path/to/Thoughtwell.AppImage --mcp --ozone-platform=headless
-# Windows (Settings shows the path to Thoughtwell.exe):
-claude mcp add --scope user thoughtwell -- "<path to Thoughtwell.exe>" --mcp
+claude mcp add --scope user workwell -- /path/to/Workwell.AppImage --mcp --ozone-platform=headless
+# Windows (Settings shows the path to Workwell.exe):
+claude mcp add --scope user workwell -- "<path to Workwell.exe>" --mcp
 ```
 
 It serves the workspace the app last opened (`--workspace <folder>` picks
@@ -139,7 +139,7 @@ packages/shared  Workflow, template and org models, Markdown <-> editor conversi
 scripts/         Release versioning (version.py)
 ```
 
-The web app reaches the disk only through the `window.thoughtwell` bridge.
+The web app reaches the disk only through the `window.workwell` bridge.
 Every path is checked to stay inside the workspace, symlinks included. Files are
 shown through `vault://`. HTML and scripts are served as text or sandboxed, so a
 saved web page can't run code in the app.
@@ -160,10 +160,10 @@ pnpm desktop:package:win   # Windows installer (on Windows)
 Smoke tests (CI runs both on the AppImage and the Windows build), each on a
 throwaway workspace and settings folder:
 
-- App: build, then `THOUGHTWELL_RESOURCES=<folder with web/> electron apps/desktop --smoke`.
-- MCP: `node apps/desktop/scripts/mcp-smoke.mjs <path to electron, the AppImage or Thoughtwell.exe> [args]`.
+- App: build, then `WORKWELL_RESOURCES=<folder with web/> electron apps/desktop --smoke`.
+- MCP: `node apps/desktop/scripts/mcp-smoke.mjs <path to electron, the AppImage or Workwell.exe> [args]`.
 
-Run the MCP server from source with `pnpm --filter @notes/mcp start --workspace <folder>`.
+Run the MCP server from source with `pnpm --filter @workwell/mcp start --workspace <folder>`.
 
 ## Releases and updates
 
@@ -173,14 +173,14 @@ Versions come from git tags; see `scripts/version.py`. The AppImage needs glibc
 2.39+ and FUSE 2. The Windows installer isn't code-signed yet, so Windows
 SmartScreen asks you to confirm the first install.
 
-Thoughtwell updates itself. When it opens (and from **Settings → Updates** or
+Workwell updates itself. When it opens (and from **Settings → Updates** or
 **File → Check for updates…**) it looks at the latest release. If there is a
 newer one, it downloads it and checks it against `SHA256SUMS`:
 
 - **Linux:** the AppImage file is replaced in place, keeping its path so
   shortcuts and MCP configs still work. The new version runs the next time you
-  open Thoughtwell.
-- **Windows:** the installer runs silently when you close Thoughtwell, and the
+  open Workwell.
+- **Windows:** the installer runs silently when you close Workwell, and the
   new version runs next time.
 
 Either way, **Restart now** switches straight away. Turn off the check on open
@@ -188,6 +188,6 @@ in Settings.
 
 ## License
 
-Thoughtwell is free software under the [GNU General Public License v3.0 or later](LICENSE).
+Workwell is free software under the [GNU General Public License v3.0 or later](LICENSE).
 You may use, share and change it for any purpose. If you distribute it or a modified
 version, you must do so under the same license, with its source code.

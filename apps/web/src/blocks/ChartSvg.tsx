@@ -1,4 +1,4 @@
-import type { ChartData } from '@notes/shared';
+import type { ChartData } from '@workwell/shared';
 
 const W = 640;
 const H = 300;

@@ -3,11 +3,11 @@ import { stat } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { protocol } from 'electron';
-import type { Vault } from '@notes/vault';
+import type { Vault } from '@workwell/vault';
 
 /**
  * Two schemes:
- *   app://thoughtwell/…   the built web app (in a packaged build)
+ *   app://workwell/…   the built web app (in a packaged build)
  *   vault://f/<path>      files in the vault, for images, PDFs, video and audio in notes
  */
 export function registerSchemes(): void {

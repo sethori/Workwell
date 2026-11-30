@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Thoughtwell are recorded here, based on
+All notable changes to Workwell (called Thoughtwell before 2026-11-30) are recorded here, based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Entries are grouped
 by date instead of by version, because versions are assigned automatically:
 every push to `main` is released as the next `vX.Y.Z`, and each GitHub release
@@ -9,9 +9,10 @@ included those changes.
 
 ## Unreleased
 
-Thoughtwell is rebuilt as an app for creating, tracking and managing workflows. The
-notes and Brain areas are gone; your old notes folder (`~/Thoughtwell`) is left untouched,
-and the app asks for a new workspace folder (default `~/Workflows`) the first time it opens.
+Thoughtwell is now **Workwell**, rebuilt as an app for creating, tracking and managing
+workflows. The notes and Brain areas are gone; your old notes folder (`~/Thoughtwell`) is
+left untouched, and the app asks for a new workspace folder (default `~/Workflows`) the
+first time it opens. An installed Thoughtwell AppImage updates itself to Workwell.
 
 ### Added
 - **Workflows**: start one from a template with its fields, owner and due date. Each gets an

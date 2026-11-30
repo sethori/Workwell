@@ -1,5 +1,5 @@
 {
-  "name": "@notes/vault",
+  "name": "@workwell/vault",
   "version": "0.0.0",
   "license": "GPL-3.0-or-later",
   "private": true,
@@ -12,7 +12,7 @@
     "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
-    "@notes/shared": "workspace:*",
+    "@workwell/shared": "workspace:*",
     "chokidar": "^4.0.3"
   },
   "devDependencies": {

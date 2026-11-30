@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseWorkflow } from '@notes/shared';
+import { parseWorkflow } from '@workwell/shared';
 import { Vault, VaultError, Workspace } from '../src/index.js';
 
 async function setup(t: { after: (fn: () => Promise<void>) => void }) {
-  const dir = await mkdtemp(join(tmpdir(), 'thoughtwell-ws-'));
+  const dir = await mkdtemp(join(tmpdir(), 'workwell-ws-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const ws = new Workspace(await Vault.open(dir));
   return { dir, ws };

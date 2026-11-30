@@ -1,5 +1,5 @@
 {
-  "name": "@notes/web",
+  "name": "@workwell/web",
   "version": "0.0.0",
   "license": "GPL-3.0-or-later",
   "private": true,
@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@excalidraw/excalidraw": "^0.18.0",
-    "@notes/shared": "workspace:*",
+    "@workwell/shared": "workspace:*",
     "@tiptap/extension-code-block-lowlight": "^2.11.0",
     "@tiptap/extension-image": "^2.11.0",
     "@tiptap/extension-link": "^2.11.0",

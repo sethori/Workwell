@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { addDays, isoDate, isOverdue, openTasks, peopleIn, type Task } from '@notes/shared';
+import { addDays, isoDate, isOverdue, openTasks, peopleIn, type Task } from '@workwell/shared';
 import { useData } from '../lib/data';
 import { keep, remember } from '../lib/theme';
 import { Due, Who } from './Assign';

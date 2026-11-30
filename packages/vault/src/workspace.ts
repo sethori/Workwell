@@ -32,7 +32,7 @@ import {
   type Workflow,
   type WorkflowItem,
   type WorkflowPatch,
-} from '@notes/shared';
+} from '@workwell/shared';
 import { Vault, VaultError } from './vault.js';
 
 /** Who made a change, for the activity feed. */

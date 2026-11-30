@@ -1,5 +1,5 @@
 {
-  "name": "thoughtwell",
+  "name": "workwell",
   "private": true,
   "version": "0.0.0",
   "license": "GPL-3.0-or-later",
@@ -9,13 +9,13 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter @notes/web --filter @notes/desktop dev",
+    "dev": "pnpm --parallel --filter @workwell/web --filter @workwell/desktop dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test && pnpm test:version",
     "test:version": "python3 -m unittest discover -s scripts -p 'test_*.py'",
-    "desktop:package": "pnpm --filter @notes/desktop package",
-    "desktop:package:win": "pnpm --filter @notes/desktop package:win",
-    "mcp": "pnpm --filter @notes/mcp start"
+    "desktop:package": "pnpm --filter @workwell/desktop package",
+    "desktop:package:win": "pnpm --filter @workwell/desktop package:win",
+    "mcp": "pnpm --filter @workwell/mcp start"
   }
 }

@@ -5,32 +5,32 @@ import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron';
-import { DIRS, dirname as posixDirname, markdownToHtmlPage, noteName, ORG_FILE } from '@notes/shared';
-import { VaultError, VaultService } from '@notes/vault';
-import { findWorkspace, runStdio } from '@notes/mcp';
+import { DIRS, dirname as posixDirname, markdownToHtmlPage, noteName, ORG_FILE } from '@workwell/shared';
+import { VaultError, VaultService } from '@workwell/vault';
+import { findWorkspace, runStdio } from '@workwell/mcp';
 import { CALLS, type Bridge, type Call, type Reply } from './bridge';
 import { handleApp, handleVault, registerSchemes } from './protocols';
 import { smokeTest } from './smoke';
 import { Updater } from './updates';
 
-export const PRODUCT = 'Thoughtwell';
+export const PRODUCT = 'Workwell';
 
 // --smoke: start on a throwaway workspace, check the app end to end, print SMOKE OK and exit.
 const SMOKE = process.argv.includes('--smoke');
 // --mcp: no window; serve the workspace to an AI agent over MCP on stdin/stdout (see packages/mcp).
 const MCP = process.argv.includes('--mcp');
-const DEV_URL = process.env.THOUGHTWELL_DEV_URL;
+const DEV_URL = process.env.WORKWELL_DEV_URL;
 const WINDOWS = process.platform === 'win32';
 const here = dirname(fileURLToPath(import.meta.url));
 
 // AppImages cannot ship the SUID helper Chromium's sandbox wants.
 if (process.env.APPIMAGE || SMOKE) app.commandLine.appendSwitch('no-sandbox');
-if (SMOKE) app.setPath('userData', mkdtempSync(join(tmpdir(), 'thoughtwell-smoke-')));
+if (SMOKE) app.setPath('userData', mkdtempSync(join(tmpdir(), 'workwell-smoke-')));
 if (MCP) app.disableHardwareAcceleration();
 
 registerSchemes();
 
-const resources = process.env.THOUGHTWELL_RESOURCES ?? process.resourcesPath;
+const resources = process.env.WORKWELL_RESOURCES ?? process.resourcesPath;
 const settingsFile = () => join(app.getPath('userData'), 'settings.json');
 
 interface Settings {
@@ -326,7 +326,7 @@ function registerCalls(): void {
 // ---------------------------------------------------------------- window and menu
 
 function appUrl(): string {
-  return DEV_URL ?? 'app://thoughtwell/index.html';
+  return DEV_URL ?? 'app://workwell/index.html';
 }
 
 function createWindow(show: boolean): BrowserWindow {

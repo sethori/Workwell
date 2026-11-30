@@ -23,14 +23,14 @@ test('isNewer compares each part as a number', () => {
 test('checksumFor finds a file in sha256sum output', () => {
   const a = 'a'.repeat(64);
   const b = 'B'.repeat(64);
-  const sums = `${a}  Thoughtwell-1.0.3-x86_64.AppImage\n${b} *Thoughtwell-1.0.3-arm64.AppImage\n`;
-  assert.equal(checksumFor(sums, 'Thoughtwell-1.0.3-x86_64.AppImage'), a);
-  assert.equal(checksumFor(sums, 'Thoughtwell-1.0.3-arm64.AppImage'), b.toLowerCase());
-  assert.equal(checksumFor(sums, 'Thoughtwell-1.0.3.AppImage'), null);
+  const sums = `${a}  Workwell-1.0.3-x86_64.AppImage\n${b} *Workwell-1.0.3-arm64.AppImage\n`;
+  assert.equal(checksumFor(sums, 'Workwell-1.0.3-x86_64.AppImage'), a);
+  assert.equal(checksumFor(sums, 'Workwell-1.0.3-arm64.AppImage'), b.toLowerCase());
+  assert.equal(checksumFor(sums, 'Workwell-1.0.3.AppImage'), null);
 });
 
 test('appImageName matches the release asset names', () => {
-  assert.equal(appImageName('v1.0.3', 'x64'), 'Thoughtwell-1.0.3-x86_64.AppImage');
-  assert.equal(appImageName('1.0.3', 'arm64'), 'Thoughtwell-1.0.3-arm64.AppImage');
-  assert.equal(installerName('v1.1.0', 'x64'), 'Thoughtwell-Setup-1.1.0-x64.exe');
+  assert.equal(appImageName('v1.0.3', 'x64'), 'Workwell-1.0.3-x86_64.AppImage');
+  assert.equal(appImageName('1.0.3', 'arm64'), 'Workwell-1.0.3-arm64.AppImage');
+  assert.equal(installerName('v1.1.0', 'x64'), 'Workwell-Setup-1.1.0-x64.exe');
 });

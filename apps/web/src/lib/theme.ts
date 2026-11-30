@@ -1,6 +1,6 @@
-import { ACCENT_PRESETS, DEFAULT_PREFERENCES, normalizePreferences, onAccentColor, type Preferences } from '@notes/shared';
+import { ACCENT_PRESETS, DEFAULT_PREFERENCES, normalizePreferences, onAccentColor, type Preferences } from '@workwell/shared';
 
-const KEY = 'thoughtwell.preferences';
+const KEY = 'workwell.preferences';
 
 export function loadPreferences(): Preferences {
   try {
@@ -31,7 +31,7 @@ export function applyTheme(prefs: Preferences) {
 /** A remembered UI choice (open folders, last note). */
 export function remember<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(`thoughtwell.${key}`);
+    const raw = localStorage.getItem(`workwell.${key}`);
     return raw === null ? fallback : (JSON.parse(raw) as T);
   } catch {
     return fallback;
@@ -39,7 +39,7 @@ export function remember<T>(key: string, fallback: T): T {
 }
 export function keep(key: string, value: unknown) {
   try {
-    localStorage.setItem(`thoughtwell.${key}`, JSON.stringify(value));
+    localStorage.setItem(`workwell.${key}`, JSON.stringify(value));
   } catch {
     /* not essential */
   }

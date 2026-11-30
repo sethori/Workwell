@@ -1,5 +1,5 @@
 /**
- * The Thoughtwell MCP server: lets AI agents work with the owner's workflows
+ * The Workwell MCP server: lets AI agents work with the owner's workflows
  * through tools instead of raw file access. Agents can read everything, start
  * workflows, update tasks and write documents inside Workflows/. They can't
  * change templates, SOPs or the org chart, and nothing is ever deleted. These
@@ -26,12 +26,12 @@ import {
   workflowDirOf,
   type Org,
   type WorkflowItem,
-} from '@notes/shared';
-import { VaultError, type VaultService } from '@notes/vault';
+} from '@workwell/shared';
+import { VaultError, type VaultService } from '@workwell/vault';
 
-export const SERVER_NAME = 'thoughtwell';
+export const SERVER_NAME = 'workwell';
 
-const INSTRUCTIONS = `Thoughtwell holds the owner's workflows: processes such as procurement requests, each with stages, tasks, assignees, due dates and its own documents.
+const INSTRUCTIONS = `Workwell holds the owner's workflows: processes such as procurement requests, each with stages, tasks, assignees, due dates and its own documents.
 - ${DIRS.workflows}/<ID Title>/ is one workflow: ${WORKFLOW_FILE} (managed through the tools below) plus its documents.
 - ${DIRS.templates}/ defines kinds of workflow; ${DIRS.sops}/ holds standard operating procedures; ${ORG_FILE} lists groups and people (tasks are assigned by their ids).
 - Start with workspace_overview. Use get_workflow to see a workflow's tasks and documents, update_task to change a task (status, assignee, due date, note), comment to log what you did, and read_document / write_document for its documents.
@@ -423,7 +423,7 @@ export function createServer(service: VaultService, opts: ServerOptions = {}): M
           role: 'user',
           content: {
             type: 'text',
-            text: 'Using the thoughtwell tools (workspace_overview, then get_workflow where you need detail), write me a short status report: workflows by stage, overdue tasks with who they are assigned to, and anything blocked or on hold. Suggest next actions, but change nothing.',
+            text: 'Using the workwell tools (workspace_overview, then get_workflow where you need detail), write me a short status report: workflows by stage, overdue tasks with who they are assigned to, and anything blocked or on hold. Suggest next actions, but change nothing.',
           },
         },
       ],

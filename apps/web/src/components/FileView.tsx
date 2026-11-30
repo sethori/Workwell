@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { dirname, fileKind, workflowDirOf, type Entry } from '@notes/shared';
+import { dirname, fileKind, workflowDirOf, type Entry } from '@workwell/shared';
 import { errorText, tw, vaultUrl, type SearchHit } from '../lib/vault';
 import { Icon } from './Icon';
 import { ConfirmDialog } from './Dialog';
@@ -89,7 +89,7 @@ export function FileView({
           ))}
         {(kind === 'other' || kind === 'office') && (
           <div className="welcome">
-            <p>{kind === 'office' ? 'Open this file in Word, Excel or another office app to edit it. Changes you save there stay in the workflow folder.' : "Thoughtwell can't show this kind of file. Open it in its own app."}</p>
+            <p>{kind === 'office' ? 'Open this file in Word, Excel or another office app to edit it. Changes you save there stay in the workflow folder.' : "Workwell can't show this kind of file. Open it in its own app."}</p>
             <button type="button" className="btn pri" onClick={() => void tw.openWithDefaultApp(entry.path).catch((e) => notify(errorText(e)))}>
               Open in its app
             </button>

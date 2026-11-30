@@ -10,7 +10,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
 const [command, ...args] = process.argv.slice(2);
 if (!command) throw new Error('usage: mcp-smoke.mjs <command> [args…]');
-const workspace = mkdtempSync(join(tmpdir(), 'thoughtwell-mcp-smoke-'));
+const workspace = mkdtempSync(join(tmpdir(), 'workwell-mcp-smoke-'));
 const fail = (msg) => {
   console.error(`MCP SMOKE FAILED: ${msg}`);
   process.exit(1);

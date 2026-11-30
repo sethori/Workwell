@@ -112,7 +112,7 @@ export const Wikilinks = Extension.create({
 
 /**
  * The block types a note can hold. Every one of them has a Markdown form
- * (see @notes/shared markdown.ts and parse.ts), because notes are stored as Markdown.
+ * (see @workwell/shared markdown.ts and parse.ts), because notes are stored as Markdown.
  */
 export const extensions = [
   StarterKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, codeBlock: false }),

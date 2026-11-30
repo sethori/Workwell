@@ -1,5 +1,5 @@
 {
-  "name": "@notes/mcp",
+  "name": "@workwell/mcp",
   "version": "0.0.0",
   "license": "GPL-3.0-or-later",
   "private": true,
@@ -14,8 +14,8 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@notes/shared": "workspace:*",
-    "@notes/vault": "workspace:*",
+    "@workwell/shared": "workspace:*",
+    "@workwell/vault": "workspace:*",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },

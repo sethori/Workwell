@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { Section } from '@notes/shared';
+import type { Section } from '@workwell/shared';
 import { tw, type SearchHit } from '../lib/vault';
 import { Icon } from './Icon';
 

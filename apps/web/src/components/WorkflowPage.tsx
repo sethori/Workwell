@@ -18,7 +18,7 @@ import {
   type TaskPatch,
   type Workflow,
   type WorkflowPatch,
-} from '@notes/shared';
+} from '@workwell/shared';
 import { useData } from '../lib/data';
 import { errorText, tw } from '../lib/vault';
 import { AssigneePicker, Due, ProgressBar, TaskStatusChip, Who, WorkflowStatusChip } from './Assign';

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { DIRS, fieldKey, FIELD_TYPES, isNotePath, noteName, type FieldDef, type FieldType, type StageDef, type TaskDef, type Template } from '@notes/shared';
+import { DIRS, fieldKey, FIELD_TYPES, isNotePath, noteName, type FieldDef, type FieldType, type StageDef, type TaskDef, type Template } from '@workwell/shared';
 import { useData } from '../lib/data';
 import { errorText, tw } from '../lib/vault';
 import { AssigneePicker } from './Assign';

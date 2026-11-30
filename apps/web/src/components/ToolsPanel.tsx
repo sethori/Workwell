@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import type { Editor, JSONContent } from '@tiptap/react';
 import { NodeSelection } from '@tiptap/pm/state';
-import { SAMPLE_CHART } from '@notes/shared';
+import { SAMPLE_CHART } from '@workwell/shared';
 import { FLOWCHART_TEMPLATES } from '../blocks/FlowchartBlock';
 import { errorText, tw } from '../lib/vault';
 import { Icon, type IconName } from './Icon';

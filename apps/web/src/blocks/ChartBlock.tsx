@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { mergeAttributes, Node, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
-import { CHART_TYPES, normalizeChart, type ChartData, type ChartType } from '@notes/shared';
+import { CHART_TYPES, normalizeChart, type ChartData, type ChartType } from '@workwell/shared';
 import { Dialog } from '../components/Dialog';
 import { ChartSvg } from './ChartSvg';
 import { dataAttr } from './attrs';

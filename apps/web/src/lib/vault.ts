@@ -1,19 +1,19 @@
-import { parseError, type Bridge } from '@notes/shared/bridge';
-import { dirname, resolveRelative } from '@notes/shared';
+import { parseError, type Bridge } from '@workwell/shared/bridge';
+import { dirname, resolveRelative } from '@workwell/shared';
 
-export type { Entry, SearchHit, TemplateItem, UpdateStatus, WorkflowItem, WorkspaceInfo } from '@notes/shared/bridge';
+export type { Entry, SearchHit, TemplateItem, UpdateStatus, WorkflowItem, WorkspaceInfo } from '@workwell/shared/bridge';
 
 declare global {
   interface Window {
     /** Set by the desktop app's preload script. Missing when the page is opened in a plain browser. */
-    thoughtwell?: Bridge;
+    workwell?: Bridge;
   }
 }
 
-export const hasBridge = typeof window !== 'undefined' && Boolean(window.thoughtwell);
+export const hasBridge = typeof window !== 'undefined' && Boolean(window.workwell);
 
 /** The desktop app's calls. Only use after checking hasBridge (App does). */
-export const tw = window.thoughtwell as Bridge;
+export const tw = window.workwell as Bridge;
 
 /** URL for showing a workspace file (image, PDF, video) in the page. */
 export function vaultUrl(path: string, version?: number): string {

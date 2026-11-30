@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { Assignee, FieldDef } from '@notes/shared';
+import type { Assignee, FieldDef } from '@workwell/shared';
 import { useData } from '../lib/data';
 import { errorText, tw } from '../lib/vault';
 import { AssigneePicker } from './Assign';

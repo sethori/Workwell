@@ -2,7 +2,7 @@
 // the Windows build; prints SMOKE OK (from main.ts) or throws with what broke.
 import { existsSync, statSync } from 'node:fs';
 import type { BrowserWindow } from 'electron';
-import type { VaultService } from '@notes/vault';
+import type { VaultService } from '@workwell/vault';
 
 export async function smokeTest(w: BrowserWindow, service: VaultService, deps: { exportPdf: (path: string) => Promise<string | null> }): Promise<void> {
   const run = <T>(js: string) => w.webContents.executeJavaScript(js, true) as Promise<T>;
@@ -13,7 +13,7 @@ export async function smokeTest(w: BrowserWindow, service: VaultService, deps: {
 
   // The bridge, files, safety checks and workflow logic.
   const result = await run<string>(`(async () => {
-    const tw = window.thoughtwell;
+    const tw = window.workwell;
     if (!tw) return 'no bridge in the window';
     if (!document.querySelector('[data-app-ready]')) return 'the app did not render';
     const paths = (await tw.list()).map((e) => e.path);
@@ -74,7 +74,7 @@ async function uiChecks(w: BrowserWindow, service: VaultService): Promise<void> 
         let disk = '';
         for (let t = 0; t < 4000 && !/status: done[\\s\\S]*Get at least three quotes|Get at least three quotes\\n\\s+status: done/.test(disk); t += 100) {
           await new Promise((r) => setTimeout(r, 100));
-          disk = (await window.thoughtwell.read('${dir}/workflow.md')).content;
+          disk = (await window.workwell.read('${dir}/workflow.md')).content;
         }
         if (!/title: Get at least three quotes\\n\\s+status: done/.test(disk)) return 'ticking a task was not saved: ' + disk.slice(0, 400);
         await wait('activity', () => $('.activity') && $('.activity').innerText.includes('Completed “Get at least three quotes”'));
@@ -88,7 +88,7 @@ async function uiChecks(w: BrowserWindow, service: VaultService): Promise<void> 
         disk = '';
         for (let t = 0; t < 4000 && !disk.includes('typed in the app'); t += 100) {
           await new Promise((r) => setTimeout(r, 100));
-          disk = (await window.thoughtwell.read('${dir}/Request form.md')).content;
+          disk = (await window.workwell.read('${dir}/Request form.md')).content;
         }
         if (!disk.includes('typed in the app')) return 'typing was not saved';
         await wait('saved label', () => text().includes('Saved'));

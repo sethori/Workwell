@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Release versions for Thoughtwell, computed from git tags.
+"""Release versions for Workwell, computed from git tags.
 
 Versions are MAJOR.MINOR.PATCH, each part counting 0-9 and rolling over
 into the part on its left: 1.0.9 -> 1.1.0, 1.9.9 -> 2.0.0. The first release

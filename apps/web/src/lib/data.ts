@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { sectionOf, type Entry, type Org, type OrgPerson } from '@notes/shared';
+import { sectionOf, type Entry, type Org, type OrgPerson } from '@workwell/shared';
 import type { TemplateItem, WorkflowItem, WorkspaceInfo } from './vault';
 
 /** The pages, one per button on the rail. */

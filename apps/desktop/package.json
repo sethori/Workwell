@@ -1,25 +1,25 @@
 {
-  "name": "@notes/desktop",
-  "productName": "Thoughtwell",
+  "name": "@workwell/desktop",
+  "productName": "Workwell",
   "version": "0.0.0",
   "license": "GPL-3.0-or-later",
   "private": true,
-  "description": "Thoughtwell desktop app: create, track and manage workflows, their documents and SOPs, stored as Markdown files",
-  "author": "Thoughtwell",
+  "description": "Workwell desktop app: create, track and manage workflows, their documents and SOPs, stored as Markdown files",
+  "author": "Workwell",
   "type": "module",
   "main": "dist/main.mjs",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "bundle": "node scripts/build.mjs",
-    "dev": "node scripts/build.mjs && THOUGHTWELL_DEV_URL=http://localhost:5173 THOUGHTWELL_RESOURCES=. electron .",
-    "package": "pnpm --filter @notes/web build && node scripts/build.mjs && electron-builder --linux AppImage",
-    "package:win": "pnpm --filter @notes/web build && node scripts/build.mjs && electron-builder --win nsis"
+    "dev": "node scripts/build.mjs && WORKWELL_DEV_URL=http://localhost:5173 WORKWELL_RESOURCES=. electron .",
+    "package": "pnpm --filter @workwell/web build && node scripts/build.mjs && electron-builder --linux AppImage",
+    "package:win": "pnpm --filter @workwell/web build && node scripts/build.mjs && electron-builder --win nsis"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@notes/mcp": "workspace:*",
-    "@notes/shared": "workspace:*",
-    "@notes/vault": "workspace:*",
+    "@workwell/mcp": "workspace:*",
+    "@workwell/shared": "workspace:*",
+    "@workwell/vault": "workspace:*",
     "@types/node": "^22.10.0",
     "electron": "^33.2.0",
     "electron-builder": "^25.1.8",
@@ -27,8 +27,8 @@
     "typescript": "^5.7.0"
   },
   "build": {
-    "appId": "app.thoughtwell.desktop",
-    "productName": "Thoughtwell",
+    "appId": "app.workwell.desktop",
+    "productName": "Workwell",
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -48,8 +48,8 @@
         "AppImage"
       ],
       "category": "Office",
-      "artifactName": "Thoughtwell-${version}-${arch}.AppImage",
-      "executableName": "thoughtwell",
+      "artifactName": "Workwell-${version}-${arch}.AppImage",
+      "executableName": "workwell",
       "icon": "build/icons"
     },
     "win": {
@@ -61,10 +61,10 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "artifactName": "Thoughtwell-Setup-${version}-${arch}.${ext}",
+      "artifactName": "Workwell-Setup-${version}-${arch}.${ext}",
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Thoughtwell",
+      "shortcutName": "Workwell",
       "deleteAppDataOnUninstall": false
     }
   }
