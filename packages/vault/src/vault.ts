@@ -26,6 +26,23 @@ export function versionOf(info: { ino: number; size: number; mtimeMs: number }):
   return `${info.ino}:${info.size}:${info.mtimeMs}`;
 }
 
+/**
+ * Windows refuses to rename over a file that another process has open for a moment (antivirus
+ * scanning a new file, a sync tool, the search indexer), so retry briefly before giving up.
+ */
+async function renameRetrying(from: string, to: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(from, to);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (process.platform !== 'win32' || attempt >= 20 || !['EPERM', 'EACCES', 'EBUSY'].includes(code ?? '')) throw e;
+      await new Promise((r) => setTimeout(r, 25 * (attempt + 1)));
+    }
+  }
+}
+
 /** Notes bigger than this are listed but not read into the search index. */
 export const MAX_INDEXED_BYTES = 4 * 1024 * 1024;
 
@@ -140,7 +157,7 @@ export class Vault {
     } finally {
       await fh.close();
     }
-    await rename(tmp, abs).catch(async (e) => {
+    await renameRetrying(tmp, abs).catch(async (e) => {
       await unlink(tmp).catch(() => {});
       throw e;
     });

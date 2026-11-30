@@ -96,7 +96,7 @@ export async function uiChecks(w: BrowserWindow, service: VaultService): Promise
           await new Promise((r) => setTimeout(r, 100));
           disk = (await window.workwell.read('${dir}/Request form.md')).content;
         }
-        if (!disk.includes('typed in the app')) return 'typing was not saved';
+        if (!disk.includes('typed in the app')) return 'typing was not saved (' + ($('.topbar .chip') ? $('.topbar .chip').innerText : 'no status') + (\$('.toast') ? ': ' + $('.toast').innerText : '') + ')';
         await wait('saved label', () => text().includes('Saved'));
         click(await wait('back to workflow', () => $('.crumbs.link-btn')));
         await wait('workflow page again', () => $('.stepper'));

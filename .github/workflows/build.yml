@@ -141,6 +141,7 @@ jobs:
           cat smoke.log
 
       - name: Smoke test the MCP server on Windows
+        if: ${{ !cancelled() }}
         working-directory: apps/desktop
         run: node scripts/mcp-smoke.mjs release/win-unpacked/Workwell.exe
 
