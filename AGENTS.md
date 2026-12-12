@@ -38,6 +38,15 @@ Generated, never commit: `node_modules/`, `dist/`, `apps/desktop/release/`, `app
 - Self-update (`apps/desktop/src/updates.ts`) reads the latest GitHub release of `sethori/Workwell` and needs `Workwell-<ver>-x86_64.AppImage`, `Workwell-Setup-<ver>-x64.exe` and `SHA256SUMS`. Keep those names in CI. Linux swaps the AppImage in place (same path); Windows runs the installer silently on quit. The check on open runs only in release builds (not 0.0.0, `--smoke` or `--mcp`). Thoughtwell 1.0.4 installs look for `Thoughtwell-<ver>-x86_64.AppImage`, so the release job also publishes the AppImage under that name; keep it until no 1.0.4 copies are left.
 - Say clearly what was and wasn't tested for real (unit tests vs. the smoke test vs. a person using the app vs. CI).
 
+## Git and Orca workflow
+- The main checkout (the project folder itself) stays on `main` and is only for pulling, building and installing. No work is done there.
+- Each task gets its own short-lived Orca workspace, named for the task (e.g. `fix-tray-icon`) and branched from `main`. No long-lived devel/next branches.
+- Start a new chat when the topic changes, so context stays small.
+- When done: push the branch, open a pull request into `main`, and merge once CI is green. GitHub deletes the branch on merge (auto-delete head branches is on).
+- After the merge: remove the workspace in Orca, then pull `main` in the main checkout.
+- Two tasks at once means two workspaces, never two agents in the same workspace.
+- Releases are tagged from `main`.
+
 ## Versioning and releases
 - Versions are `MAJOR.MINOR.PATCH`, and each part counts 0-9 before rolling over: `1.0.9 → 1.1.0`, `1.9.9 → 2.0.0`. The first release is `1.0.1`.
 - **Every push to `main` is a release.** The version comes from the `vX.Y.Z` tags (`vX.Y` = `vX.Y.0`), and nobody edits it by hand. Source keeps `0.0.0` in every `package.json`, and you must never commit a stamped version.
